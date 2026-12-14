@@ -21,6 +21,7 @@ const myPlaylists = ref([])
 const loginMode = ref('qr')
 const mobile = ref('')
 const code = ref('')
+const password = ref('')
 const sending = ref(false)
 const logging = ref(false)
 const countdown = ref(0)
@@ -107,7 +108,7 @@ async function sendCode() {
   }
   sending.value = true
   try {
-    await api.sendCode(phone)
+    await api.sendCode(phone, loginMode.value === 'register' ? 1 : undefined)
     showToast('验证码已发送')
     countdown.value = 60
     clearInterval(cdTimer)
@@ -139,6 +140,39 @@ async function mobileLogin() {
     code.value = ''
     await loadUser()
     showToast(register ? '注册并登录成功' : '登录成功')
+  } catch (error) {
+    showToast(error.message)
+  } finally {
+    logging.value = false
+  }
+}
+
+async function mobileRegister() {
+  const phone = mobile.value.trim()
+  if (!/^1\d{10}$/.test(phone)) {
+    showToast('请输入 11 位手机号')
+    return
+  }
+  if (!code.value.trim()) {
+    showToast('请输入验证码')
+    return
+  }
+  if (password.value.length < 6 || password.value.length > 20) {
+    showToast('密码需要 6-20 位')
+    return
+  }
+  logging.value = true
+  try {
+    await api.register(phone, code.value.trim(), password.value)
+    code.value = ''
+    password.value = ''
+    if (auth.token) {
+      await loadUser()
+      showToast('注册成功')
+    } else {
+      showToast('注册成功，请登录')
+      loginMode.value = 'mobile'
+    }
   } catch (error) {
     showToast(error.message)
   } finally {
@@ -333,7 +367,20 @@ async function install() {
             {{ countdown > 0 ? countdown + 's' : '获取验证码' }}
           </button>
         </div>
-        <button class="pill-btn" :disabled="logging" @click="mobileLogin">
+        <input
+          v-if="loginMode === 'register'"
+          v-model="password"
+          class="login-input"
+          type="password"
+          maxlength="20"
+          autocomplete="new-password"
+          placeholder="设置密码（6-20 位）"
+        />
+        <button
+          class="pill-btn"
+          :disabled="logging"
+          @click="loginMode === 'register' ? mobileRegister() : mobileLogin()"
+        >
           {{
             logging
               ? loginMode === 'register'
