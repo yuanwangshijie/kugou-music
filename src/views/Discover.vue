@@ -1,5 +1,5 @@
 <script setup>
-import { onActivated, onDeactivated, onMounted, ref } from 'vue'
+import { onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 defineOptions({ name: 'Discover' })
@@ -18,6 +18,7 @@ const loading = ref(true)
 const batchLoading = ref(false)
 const keyword = ref('')
 const qualityOpen = ref(false)
+const offline = ref(typeof navigator !== 'undefined' && navigator.onLine === false)
 const qualityOptions = [
   { value: 128, label: '标准', desc: '128kbps' },
   { value: 320, label: '高品', desc: '320kbps' },
@@ -29,6 +30,24 @@ function chooseQuality(item) {
   setQuality(item.value)
   showToast(`已切换为${item.label}音质`)
 }
+
+function handleOnline() {
+  offline.value = false
+}
+
+function handleOffline() {
+  offline.value = true
+}
+
+onMounted(() => {
+  window.addEventListener('online', handleOnline)
+  window.addEventListener('offline', handleOffline)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('online', handleOnline)
+  window.removeEventListener('offline', handleOffline)
+})
 
 onDeactivated(() => {
   listScroll = document.querySelector('.shell')?.scrollTop || 0
@@ -50,7 +69,7 @@ async function loadDiscover() {
   try {
     discover.value = await api.homeDiscover(4)
   } catch (error) {
-    showToast(error.message)
+    if (!error.offline) showToast(error.message)
   } finally {
     batchLoading.value = false
   }
@@ -72,7 +91,7 @@ onMounted(async () => {
     ranks.value = rankList.slice(0, 6)
     playlists.value = playlistList.slice(0, 6)
   } catch (error) {
-    showToast(error.message)
+    if (!error.offline) showToast(error.message)
   } finally {
     loading.value = false
   }
@@ -93,6 +112,11 @@ onMounted(async () => {
         </svg>
       </button>
     </header>
+
+    <div v-if="offline" class="offline-banner">
+      <span>当前离线，仅可播放已缓存的歌曲</span>
+      <button @click="router.push('/mine')">离线音乐</button>
+    </div>
 
     <form class="search-entry" @submit.prevent="goSearch">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -186,6 +210,28 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.offline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 180, 60, 0.14);
+  color: #ffc46b;
+  font-size: 12px;
+}
+
+.offline-banner button {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 196, 107, 0.18);
+  color: #ffc46b;
+  font-size: 11px;
+}
+
 .quality-btn {
   display: flex;
   align-items: center;

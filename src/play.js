@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import { api, ensureDevice } from './api'
-import { getOffline } from './offline'
+import { cacheSong, getOffline } from './offline'
 import { showToast } from './toast'
 
 const audio = new Audio()
@@ -141,6 +141,7 @@ async function load(index, autoplay = true) {
     if (token !== seq) return
     if (!url) throw new Error('该歌曲暂无播放地址')
     audio.src = url
+    if (!offline && url) cacheSong(song, { url, silent: true }).catch(() => {})
     if (resumeTime > 0) {
       const target = resumeTime
       resumeTime = 0
@@ -163,7 +164,9 @@ async function load(index, autoplay = true) {
   } catch (error) {
     if (token === seq) {
       player.playing = false
-      showToast(error.message || '播放失败')
+      const offline =
+        error.offline || (typeof navigator !== 'undefined' && navigator.onLine === false)
+      showToast(offline ? '离线模式无法播放该歌曲，请联网后缓存' : error.message || '播放失败')
     }
   } finally {
     if (token === seq) player.loading = false

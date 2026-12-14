@@ -8,7 +8,7 @@ import { fmtSize } from '../utils'
 
 defineOptions({ name: 'Mine' })
 import SongItem from '../components/SongItem.vue'
-import { clearHistory, getHistory, playList } from '../play'
+import { clearHistory, getHistory, playList, player, toggle } from '../play'
 import { showToast } from '../toast'
 
 const router = useRouter()
@@ -207,8 +207,10 @@ function playOffline(item) {
 
 async function deleteOffline(item) {
   try {
+    const playing = player.current?.hash === item.hash
     await removeOffline(item.hash)
-    showToast('已删除缓存')
+    if (playing && player.playing) toggle()
+    showToast(playing ? '已删除缓存，当前歌曲已暂停' : '已删除缓存')
   } catch (error) {
     showToast(error.message)
   }

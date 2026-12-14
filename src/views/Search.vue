@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import SongItem from '../components/SongItem.vue'
+import { cacheList, offlineState } from '../offline'
 import { playList } from '../play'
 import { showToast } from '../toast'
 
@@ -48,7 +49,7 @@ async function doSearch(reset = true) {
       localStorage.setItem('kg_search_history', JSON.stringify(history.value))
     }
   } catch (error) {
-    showToast(error.message)
+    if (!error.offline) showToast(error.message)
   } finally {
     loading.value = false
   }
@@ -101,6 +102,13 @@ function useKeyword(value) {
       <SongItem v-for="(song, i) in songs" :key="song.hash + i" :song="song" :index="i" @play="playList(songs, i)" />
       <div v-if="!loading && !songs.length" class="empty">没有找到相关歌曲</div>
       <div v-if="loading" class="loading">正在搜索…</div>
+      <button v-if="songs.length" class="load-more" :disabled="!!offlineState.batch" @click="cacheList(songs)">
+        {{
+          offlineState.batch
+            ? `缓存中 ${offlineState.batch.done}/${offlineState.batch.total}`
+            : '缓存当前列表'
+        }}
+      </button>
       <button v-if="songs.length && songs.length < total" class="load-more" :disabled="loading" @click="loadMore">
         加载更多
       </button>

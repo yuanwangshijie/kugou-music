@@ -56,6 +56,7 @@ export function toSong(raw = {}) {
       raw.audio_id ||
       0,
     trackId: raw.audio_id || raw.Audioid || raw.audioid || raw.album_audio_id || 0,
+    fileid: raw.fileid || raw.FileId || raw.file_id || 0,
     cover: fixImg(
       raw.Image ||
         raw.album_cover ||

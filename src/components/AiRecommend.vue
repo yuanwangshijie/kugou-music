@@ -38,7 +38,7 @@ async function load(reset = true) {
     isEnd.value =
       result.isEnd === true || result.songs.length === 0 || (!reset && songs.value.length === before)
   } catch (error) {
-    showToast(error.message)
+    if (!error.offline) showToast(error.message)
   } finally {
     loading.value = false
   }
@@ -68,6 +68,7 @@ function playAll() {
 }
 
 onMounted(() => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
   api.aiFreeScenes()
     .then((list) => {
       scenes.value = list

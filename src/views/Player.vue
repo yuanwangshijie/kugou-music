@@ -1,7 +1,8 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from '../api'
+import { api, auth, setQuality, settings } from '../api'
+import { isLiked, toggleLike } from '../likes'
 import { cacheSong, isCached, isCaching } from '../offline'
 import { next, player, prev, seek, toggle, toggleMode } from '../play'
 import { showToast } from '../toast'
@@ -28,6 +29,46 @@ const modeLabel = computed(
 )
 const cached = computed(() => (player.current ? isCached(player.current.hash) : false))
 const caching = computed(() => (player.current ? isCaching(player.current.hash) : false))
+const liked = computed(() => (player.current ? isLiked(player.current.hash) : false))
+const qualityShort = computed(() =>
+  settings.quality === 'flac' ? 'SQ' : String(settings.quality || 128)
+)
+const commentText = ref('')
+const commentSending = ref(false)
+
+function cycleQuality() {
+  const order = [128, 320, 'flac']
+  const labels = { 128: '标准', 320: '高品', flac: '无损' }
+  const next = order[(order.indexOf(settings.quality) + 1) % order.length]
+  setQuality(next)
+  showToast(`已切换为${labels[next]}音质（下一首生效）`)
+}
+
+async function submitComment() {
+  const content = commentText.value.trim()
+  if (!content || commentSending.value || !player.current) return
+  if (!auth.token || !auth.userid) {
+    showToast('请先登录')
+    return
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    showToast('离线状态无法评论')
+    return
+  }
+  commentSending.value = true
+  try {
+    await api.sendComment(player.current, content)
+    commentText.value = ''
+    showToast('评论已发送')
+    comments.value = []
+    commentPage.value = 1
+    await loadComments()
+  } catch (error) {
+    showToast(error.message)
+  } finally {
+    commentSending.value = false
+  }
+}
 
 function toggleCache() {
   if (!player.current) return
@@ -226,6 +267,15 @@ async function toggleReplies(comment) {
         </svg>
       </button>
       <div class="bottom-actions">
+        <button
+          :class="{ liked }"
+          :aria-label="liked ? '取消喜欢' : '喜欢'"
+          @click="toggleLike(player.current)"
+        >
+          <svg viewBox="0 0 24 24" :fill="liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 20.3 4.6 13a4.7 4.7 0 0 1 6.6-6.7l.8.8.8-.8A4.7 4.7 0 1 1 19.4 13z" />
+          </svg>
+        </button>
         <button aria-label="评论" @click="openComments">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z" stroke-linejoin="round" />
@@ -239,6 +289,9 @@ async function toggleReplies(comment) {
           <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M12 4v10m0 0-4-4m4 4 4-4M5 19h14" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
+        </button>
+        <button :aria-label="`音质：${qualityShort}`" @click="cycleQuality">
+          <span class="quality-short">{{ qualityShort }}</span>
         </button>
       </div>
     </div>
@@ -289,6 +342,19 @@ async function toggleReplies(comment) {
             @click="loadComments(true)"
           >
             {{ commentLoading ? '加载中…' : '加载更多' }}
+          </button>
+        </div>
+
+        <div class="comment-input-row">
+          <input
+            v-model="commentText"
+            type="text"
+            maxlength="200"
+            placeholder="写评论…"
+            @keyup.enter="submitComment"
+          />
+          <button :disabled="commentSending || !commentText.trim()" @click="submitComment">
+            {{ commentSending ? '发送中…' : '发送' }}
           </button>
         </div>
       </div>
@@ -572,6 +638,54 @@ async function toggleReplies(comment) {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.bottom-actions button.liked {
+  color: #ff5f7e;
+}
+
+.quality-short {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+
+.comment-input-row {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.comment-input-row input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 0;
+  outline: none;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.comment-input-row input::placeholder {
+  color: var(--text-3);
+}
+
+.comment-input-row button {
+  flex: none;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 13px;
+}
+
+.comment-input-row button:disabled {
+  opacity: 0.5;
 }
 
 .comment-mask {

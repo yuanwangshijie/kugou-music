@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import SongItem from '../components/SongItem.vue'
+import { cacheList, offlineState } from '../offline'
 import { playList } from '../play'
 import { showToast } from '../toast'
 
@@ -19,7 +20,7 @@ onMounted(async () => {
         ? await api.rankSongs(route.query.id)
         : await api.playlistSongs(route.query.id)
   } catch (error) {
-    showToast(error.message)
+    if (!error.offline) showToast(error.message)
   } finally {
     loading.value = false
   }
@@ -37,7 +38,16 @@ onMounted(async () => {
       <h2>{{ title }}</h2>
     </div>
 
-    <button v-if="songs.length" class="pill-btn play-all" @click="playList(songs)">播放全部</button>
+    <div v-if="songs.length" class="list-actions">
+      <button class="pill-btn" @click="playList(songs)">播放全部</button>
+      <button class="pill-btn ghost" :disabled="!!offlineState.batch" @click="cacheList(songs)">
+        {{
+          offlineState.batch
+            ? `缓存中 ${offlineState.batch.done}/${offlineState.batch.total}`
+            : '全部缓存'
+        }}
+      </button>
+    </div>
 
     <div v-if="loading" class="loading">正在加载…</div>
     <div v-else-if="!songs.length" class="empty">暂无歌曲</div>
@@ -53,8 +63,14 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.play-all {
+.list-actions {
+  display: flex;
+  gap: 8px;
   margin: 2px 0 14px;
+}
+
+.list-actions .pill-btn {
+  flex: 1;
   height: 38px;
   font-size: 13px;
 }

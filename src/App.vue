@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import TabBar from './components/TabBar.vue'
 import { auth, autoDaily } from './api'
+import { loadLikes } from './likes'
 import { player } from './play'
 import { showToast, toastState } from './toast'
 
@@ -40,6 +41,7 @@ function handleScroll() {
 
 onMounted(() => {
   runDaily()
+  loadLikes()
   shellEl = shellRef.value
   shellEl?.addEventListener('scroll', handleScroll, { passive: true })
 })
@@ -51,7 +53,12 @@ onUnmounted(() => {
 watch(
   () => auth.token,
   (token) => {
-    if (token) runDaily()
+    if (token) {
+      runDaily()
+      loadLikes()
+    } else {
+      loadLikes()
+    }
   }
 )
 </script>

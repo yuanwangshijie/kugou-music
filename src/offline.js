@@ -11,6 +11,7 @@ export const offlineState = reactive({
   items: [],
   totalSize: 0,
   caching: [],
+  batch: null,
 })
 
 let dbPromise = null
@@ -118,13 +119,15 @@ export async function getOffline(hash) {
   return { url, lyric: record.lyric || [] }
 }
 
-export async function cacheSong(song) {
-  if (!song?.hash || isCached(song.hash) || isCaching(song.hash)) return
+export async function cacheSong(song, options = {}) {
+  if (!song?.hash || isCached(song.hash) || isCaching(song.hash)) return false
+  const { silent = false, url: presetUrl } = options
   offlineState.caching = [...offlineState.caching, song.hash]
-  showToast(`开始缓存：${song.name}`)
+  if (!silent) showToast(`开始缓存：${song.name}`)
   try {
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {})
     await ensureDevice()
-    const media = await api.songUrl(song)
+    const media = presetUrl || (await api.songUrl(song))
     const res = await fetch(`/media/?url=${encodeURIComponent(media)}`)
     if (!res.ok) throw new Error(`下载失败 (${res.status})`)
     const blob = await res.blob()
@@ -146,12 +149,37 @@ export async function cacheSong(song) {
       savedAt: Date.now(),
     })
     await initOffline()
-    showToast(`已缓存：${song.name}`)
+    if (!silent) showToast(`已缓存：${song.name}`)
+    return true
   } catch (error) {
-    showToast(`缓存失败：${error.message}`)
+    if (!silent) showToast(`缓存失败：${error.message}`)
+    return false
   } finally {
     offlineState.caching = offlineState.caching.filter((hash) => hash !== song.hash)
   }
+}
+
+export async function cacheList(songs) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    showToast('离线状态无法缓存')
+    return
+  }
+  const targets = (songs || []).filter((s) => s?.hash && !isCached(s.hash) && !isCaching(s.hash))
+  if (!targets.length) {
+    showToast('所选歌曲已全部缓存')
+    return
+  }
+  offlineState.batch = { total: targets.length, done: 0 }
+  let ok = 0
+  let fail = 0
+  for (const song of targets) {
+    const success = await cacheSong(song, { silent: true })
+    if (success) ok += 1
+    else fail += 1
+    offlineState.batch = { total: targets.length, done: ok + fail }
+  }
+  offlineState.batch = null
+  showToast(`缓存完成：成功 ${ok} 首${fail ? `，失败 ${fail} 首` : ''}`)
 }
 
 export async function removeOffline(hash) {

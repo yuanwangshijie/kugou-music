@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { fixImg, parseLrc, toSong } from './utils'
+import { showToast } from './toast'
 
 const BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/$/, '')
 
@@ -96,7 +97,12 @@ async function request(path, { method = 'GET', params, body } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     })
   } catch {
-    throw new Error('无法连接 API 服务，请确认已启动 npm run api')
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    const error = new Error(
+      offline ? '当前无网络，已进入离线模式' : '无法连接 API 服务，请确认已启动 npm run api'
+    )
+    error.offline = offline
+    throw error
   }
 
   const json = await res.json().catch(() => null)
@@ -168,17 +174,31 @@ export function markDaily(kind) {
   dailyStatus[kind] = true
 }
 
-async function songUrl(song) {
+async function fetchSongUrl(song, quality) {
   const json = await request('/song/url', {
     params: {
       hash: song.hash,
       album_id: song.albumId || 0,
       album_audio_id: song.audioId || 0,
-      quality: settings.quality,
+      quality,
     },
   })
-  const url = json.url?.[0] || json.data?.url?.[0] || json.backupUrl?.[0] || ''
-  if (!url) throw new Error(json.status === 2 ? '该歌曲需要登录或 VIP' : '该歌曲暂无播放地址')
+  return json.url?.[0] || json.data?.url?.[0] || json.backupUrl?.[0] || ''
+}
+
+let fallbackNotified = false
+
+async function songUrl(song) {
+  const quality = settings.quality
+  let url = await fetchSongUrl(song, quality)
+  if (!url && quality !== 128) {
+    url = await fetchSongUrl(song, 128)
+    if (url && !fallbackNotified) {
+      fallbackNotified = true
+      showToast('当前音质不可用，已回退为标准音质')
+    }
+  }
+  if (!url) throw new Error('该歌曲需要登录或 VIP')
   return url
 }
 
@@ -264,8 +284,8 @@ export const api = {
       (j.data?.songlist || []).map(toSong).filter((s) => s.hash)
     ),
 
-  playlistSongs: (id) =>
-    request('/playlist/track/all', { params: { id, pagesize: 50 } }).then((j) =>
+  playlistSongs: (id, pagesize = 50) =>
+    request('/playlist/track/all', { params: { id, pagesize } }).then((j) =>
       (j.data?.songs || []).map(toSong).filter((s) => s.hash)
     ),
 
@@ -382,11 +402,38 @@ export const api = {
   signIn: () => request('/youth/vip', { method: 'POST' }),
   dayVip: () => request('/youth/day/vip', { method: 'POST', params: { receive_day: todayKey() } }),
   upgradeVip: () => request('/youth/day/vip/upgrade', { method: 'POST' }),
+
+  addLike: (song, listid) =>
+    request('/playlist/tracks/add', {
+      method: 'POST',
+      body: {
+        listid,
+        data: `${song.singer || ''} - ${song.name}|${song.hash}`.replace(/,/g, ''),
+      },
+    }),
+
+  removeLike: (song, listid) =>
+    request('/playlist/tracks/del', {
+      method: 'POST',
+      body: { listid, fileids: String(song.fileid || 0) },
+    }),
+
+  sendComment: (song, content) =>
+    request('/comment/music/send', {
+      method: 'POST',
+      body: {
+        content,
+        mixsongid: song.trackId || song.audioId,
+        special_id: song.trackId || song.audioId,
+        name: `${song.singer || ''} - ${song.name}`,
+      },
+    }),
 }
 
 // 登录后自动签到并领取每日 VIP，两项各自记录，失败下次启动重试
 export async function autoDaily() {
   if (!auth.token || !auth.userid) return { status: 'skip' }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return { status: 'skip' }
 
   const needSign = !dailyDone(DAILY_SIGN_KEY)
   const needVip = !dailyDone(DAILY_VIP_KEY)
