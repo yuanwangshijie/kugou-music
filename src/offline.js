@@ -140,9 +140,10 @@ export async function cacheSong(song, options = {}) {
       // 歌词获取失败不影响离线播放
     }
 
+    const plainSong = JSON.parse(JSON.stringify(song))
     await putRecord({
       hash: song.hash,
-      song,
+      song: plainSong,
       blob,
       lyric,
       size: blob.size,

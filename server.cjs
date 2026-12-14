@@ -8,6 +8,7 @@ require.cache[utilPath].exports = {
   cookieToJson: (cookie) => {
     const data = parseCookie(cookie)
     if (data.userid !== undefined) data.userid = Number(data.userid) || 0
+    if (!data.uuid && data.KUGOU_API_GUID) data.uuid = data.KUGOU_API_GUID
     return data
   },
 }
@@ -35,6 +36,91 @@ require.cache[commentPath].exports = (params, useAxios) =>
     },
     cookie: params?.cookie || {},
   })
+
+// 评论发送：概念版参数会被评论服务以 20006 拒绝，改走标准版 appid/盐
+const commentSendPath = require.resolve('kugoumusicapi/module/comment_music_send.js')
+require(commentSendPath)
+const { cryptoMd5 } = require('kugoumusicapi/util/crypto.js')
+require.cache[commentSendPath].exports = async (params, useAxios) => {
+  const content = `${params.content || ''}`.trim()
+  if (!content) {
+    return {
+      status: 400,
+      body: { status: 0, error_code: 400, msg: 'content 不能为空' },
+      cookie: [],
+      headers: {},
+    }
+  }
+  const cookie = params.cookie || {}
+  const userid = Number(params.kugouid || params.userid || cookie.userid || 0)
+  const token = params.clienttoken || params.token || cookie.token || ''
+  const mid = `${params.mid || cookie.KUGOU_API_MID || ''}`
+  const dfid = `${params.dfid || cookie.dfid || '-'}`
+  const uuid = `${params.uuid || cookie.uuid || '-'}`
+  const clienttime = Number(params.clienttime || Math.floor(Date.now() / 1000))
+  const specialId = `${params.special_id || params.childrenid || params.mixsongid || ''}`
+  const name = `${params.name || ''}`
+  const mixsongid = Number(params.mixsongid || specialId || 0)
+  const data = JSON.stringify({ data: { content, album_audio_id: mixsongid } })
+  const appid = 3116
+  const clientver = 11440
+  const salt = 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA'
+  const key = cryptoMd5(`${appid}${salt}${clientver}${clienttime}${mid}${data}`)
+  return useAxios({
+    url: '/index.php',
+    method: 'POST',
+    params: {
+      r: 'commentsv3/add',
+      code: 'fc4be23b4e972707f36b8a828a93ba8a',
+      childrenid: specialId,
+      childrenname: name,
+      kugouid: userid,
+      ver: 6,
+      clienttoken: token,
+      token,
+      kugouid: userid,
+      userid,
+      appid,
+      clientver,
+      mid,
+      clienttime,
+      key,
+      uuid,
+      dfid,
+    },
+    data,
+    headers: {
+      'x-router': 'm.comment.service.kugou.com',
+      'Content-Type': 'application/json; charset=UTF-8',
+      Cookie: `token=${token}; userid=${userid}; dfid=${dfid}; KUGOU_API_MID=${mid}`,
+    },
+    cookie,
+    clearDefaultParams: true,
+    encryptType: 'android',
+  })
+}
+
+// 删除评论同样需要概念版签名
+const commentDelPath = require.resolve('kugoumusicapi/module/comment_music_del.js')
+require(commentDelPath)
+const { buildCommentDelConfig } = require('kugoumusicapi/module/_comment')
+require.cache[commentDelPath].exports = (params, useAxios) => {
+  const cid = params.cid || params.comment_id
+  if (!cid) {
+    return {
+      status: 400,
+      body: { status: 0, error_code: 400, msg: 'cid 不能为空' },
+      cookie: [],
+      headers: {},
+    }
+  }
+  const specialId = `${params.special_id || params.childrenid || params.mixsongid || ''}`
+  const config = buildCommentDelConfig(
+    { ...params, special_id: specialId, cid, mixsongid: params.mixsongid },
+    'fc4be23b4e972707f36b8a828a93ba8a'
+  )
+  return useAxios(config)
+}
 
 // 歌词搜索改走旧版 /search，新版 /v1/search 需要额外签名，现在会返回空
 const lyricSearchPath = require.resolve('kugoumusicapi/module/search_lyric.js')
@@ -66,14 +152,15 @@ const MEDIA_PORT = Number(process.env.MEDIA_PORT || 3001)
 
 function isAllowedHost(url) {
   return (
-    url.protocol === 'https:' &&
+    (url.protocol === 'https:' || url.protocol === 'http:') &&
     (url.hostname === 'kugou.com' || url.hostname.endsWith('.kugou.com'))
   )
 }
 
 function requestMedia(url, headers, depth = 0) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers }, (res) => {
+    const client = url.protocol === 'https:' ? https : http
+    const req = client.get(url, { headers }, (res) => {
       const location = res.headers.location
       if (location && [301, 302, 303, 307, 308].includes(res.statusCode) && depth < 3) {
         res.resume()

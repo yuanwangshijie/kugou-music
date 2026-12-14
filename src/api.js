@@ -285,7 +285,7 @@ export const api = {
     ),
 
   playlistSongs: (id, pagesize = 50) =>
-    request('/playlist/track/all', { params: { id, pagesize } }).then((j) =>
+    request('/playlist/track/all', { params: { id, pagesize, _t: Date.now() } }).then((j) =>
       (j.data?.songs || []).map(toSong).filter((s) => s.hash)
     ),
 
