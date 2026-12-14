@@ -128,7 +128,15 @@ function mediaArtworkUrl(url) {
   }
 }
 
+const DEFAULT_TITLE = '酷狗概念版 Lite'
+
 function updateMediaSession(song) {
+  // iOS 锁屏媒体卡片有时会回退到网页标题，这里同步成当前歌曲，避免显示应用名
+  document.title = song?.name
+    ? song.singer
+      ? `${song.name} - ${song.singer}`
+      : song.name
+    : DEFAULT_TITLE
   if (!isMediaSessionSupported() || typeof MediaMetadata === 'undefined') return
   const artwork = []
   if (song?.cover) {
@@ -173,6 +181,7 @@ if (isMediaSessionSupported()) {
   bindAction('stop', () => {
     audio.pause()
     audio.currentTime = 0
+    document.title = DEFAULT_TITLE
   })
   bindAction('seekto', (details) => {
     if (details && typeof details.seekTime === 'number') seek(details.seekTime)
