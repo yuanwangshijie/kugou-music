@@ -214,12 +214,12 @@ onMounted(async () => {
 <style scoped>
 .sheet-enter-active,
 .sheet-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity 0.24s ease;
 }
 
 .sheet-enter-active .quality-sheet,
 .sheet-leave-active .quality-sheet {
-  transition: transform 0.22s ease;
+  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .sheet-enter-from,
@@ -282,18 +282,36 @@ onMounted(async () => {
 }
 
 .quality-sheet {
+  position: relative;
   width: 100%;
   max-width: 520px;
   padding: 0 16px calc(16px + env(safe-area-inset-bottom));
-  border-radius: 20px 20px 0 0;
-  background: var(--bg-soft);
+  border: 1px solid var(--glass-border);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+
+.quality-sheet::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  translate: -50% 0;
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--glass-border);
 }
 
 .sheet-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 0;
+  padding: 22px 0 16px;
   font-size: 15px;
   font-weight: 600;
   border-bottom: 1px solid var(--line);
@@ -345,11 +363,14 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 42px;
+  height: 44px;
   margin-bottom: 14px;
   padding: 0 6px 0 14px;
   border-radius: 999px;
-  background: var(--card);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
 }
 
 .search-entry svg {

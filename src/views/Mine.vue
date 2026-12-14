@@ -485,7 +485,10 @@ async function install() {
   gap: 14px;
   padding: 16px;
   border-radius: var(--radius);
-  background: var(--card);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
 }
 
 .login-card {
@@ -746,8 +749,12 @@ async function install() {
   width: 100%;
   max-width: 300px;
   padding: 22px;
-  border-radius: 20px;
-  background: var(--bg-soft);
+  border-radius: 26px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
   text-align: center;
 }
 
