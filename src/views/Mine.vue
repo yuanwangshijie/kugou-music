@@ -291,7 +291,6 @@ async function install() {
       <div v-else class="avatar avatar-fallback">♪</div>
       <div class="profile-info">
         <div class="nickname">{{ user.nickname || user.nick_name || '酷狗用户' }}</div>
-        <div class="uid">ID {{ user.userid || auth.userid }}</div>
       </div>
       <div class="user-actions">
         <button
@@ -574,12 +573,6 @@ async function install() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.uid {
-  margin-top: 5px;
-  color: var(--text-3);
-  font-size: 12px;
 }
 
 .profile-info {
