@@ -1,8 +1,25 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
+const buildVersion = String(Date.now())
+
 export default defineConfig({
-  plugins: [vue()],
+  define: {
+    __APP_VERSION__: JSON.stringify(buildVersion),
+  },
+  plugins: [
+    vue(),
+    {
+      name: 'emit-version-json',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'version.json',
+          source: JSON.stringify({ version: buildVersion }),
+        })
+      },
+    },
+  ],
   server: {
     host: true,
     proxy: {
