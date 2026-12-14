@@ -15,6 +15,16 @@ export function fmtDuration(ms) {
   return `${m}:${s}`
 }
 
+function calcDuration(raw, audioInfo) {
+  if (raw.Duration) return Number(raw.Duration) * 1000
+  const candidate = Number(raw.timelength || raw.timelength_128 || audioInfo.timelength || 0)
+  if (candidate > 0) return candidate < 10000 ? candidate * 1000 : candidate
+  // AI 推荐等接口没有时长时间，用 128k 文件大小除以码率估算
+  const size128 = Number(audioInfo.filesize_128 || audioInfo.filesize || 0)
+  if (size128 > 0) return Math.round((size128 / 16000) * 1000)
+  return 0
+}
+
 // 各接口字段命名不同，统一成播放器需要的结构
 export function toSong(raw = {}) {
   const full = raw.name || raw.filename || ''
@@ -64,9 +74,7 @@ export function toSong(raw = {}) {
         raw.album_info?.sizable_cover ||
         ''
     ),
-    duration: raw.Duration
-      ? raw.Duration * 1000
-      : raw.timelength || raw.timelength_128 || audioInfo.duration_128 || 0,
+    duration: calcDuration(raw, audioInfo),
   }
 }
 
