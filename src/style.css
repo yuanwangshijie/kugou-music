@@ -121,6 +121,39 @@ input {
     calc(var(--tab-h) + 28px + env(safe-area-inset-bottom));
 }
 
+.page-enter-active,
+.page-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.page-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+body,
+.shell,
+.bottom-dock,
+.tabbar,
+.scroll-hint {
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+.song,
+.grid-card {
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+
+.song:active,
+.grid-card:active {
+  transform: scale(0.98);
+}
+
 .page-header {
   display: flex;
   align-items: flex-end;

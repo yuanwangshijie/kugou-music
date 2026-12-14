@@ -186,7 +186,8 @@ onMounted(async () => {
 
     <div v-if="loading" class="loading">正在加载…</div>
 
-    <div v-if="qualityOpen" class="quality-mask" @click.self="qualityOpen = false">
+    <transition name="sheet">
+      <div v-if="qualityOpen" class="quality-mask" @click.self="qualityOpen = false">
       <div class="quality-sheet">
         <div class="sheet-head">
           <span>音质设置</span>
@@ -206,10 +207,31 @@ onMounted(async () => {
         <p class="quality-tip">切换后下一首生效；高品和无损需要账号权益，失败时会提示</p>
       </div>
     </div>
+    </transition>
   </div>
 </template>
 
 <style scoped>
+.sheet-enter-active,
+.sheet-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.sheet-enter-active .quality-sheet,
+.sheet-leave-active .quality-sheet {
+  transition: transform 0.22s ease;
+}
+
+.sheet-enter-from,
+.sheet-leave-to {
+  opacity: 0;
+}
+
+.sheet-enter-from .quality-sheet,
+.sheet-leave-to .quality-sheet {
+  transform: translateY(100%);
+}
+
 .offline-banner {
   display: flex;
   align-items: center;

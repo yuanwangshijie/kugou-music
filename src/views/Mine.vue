@@ -433,7 +433,8 @@ async function install() {
     <button v-if="installState.available" class="install-btn" @click="install">添加到桌面</button>
     <button v-if="user" class="logout" @click="doLogout">退出登录</button>
 
-    <div v-if="qr" class="qr-mask" @click.self="closeQr">
+    <transition name="fade">
+      <div v-if="qr" class="qr-mask" @click.self="closeQr">
       <div class="qr-panel">
         <div class="qr-title">请使用酷狗音乐 App 扫码</div>
         <img class="qr-img" :src="qr.img" alt="登录二维码" />
@@ -441,10 +442,21 @@ async function install() {
         <button class="pill-btn ghost" @click="closeQr">关闭</button>
       </div>
     </div>
+    </transition>
   </div>
 </template>
 
 <style scoped>
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
 .theme-btn {
   width: 38px;
   height: 38px;

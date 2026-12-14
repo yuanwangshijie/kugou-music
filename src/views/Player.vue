@@ -296,7 +296,8 @@ async function toggleReplies(comment) {
       </div>
     </div>
 
-    <div v-if="commentsOpen" class="comment-mask" @click.self="commentsOpen = false">
+    <transition name="sheet">
+      <div v-if="commentsOpen" class="comment-mask" @click.self="commentsOpen = false">
       <div class="comment-sheet">
         <div class="sheet-head">
           <span>评论{{ commentTotal ? ` ${commentTotal}` : '' }}</span>
@@ -359,6 +360,7 @@ async function toggleReplies(comment) {
         </div>
       </div>
     </div>
+    </transition>
   </div>
 
   <div v-else class="page full">
@@ -375,6 +377,26 @@ async function toggleReplies(comment) {
 </template>
 
 <style scoped>
+.sheet-enter-active,
+.sheet-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.sheet-enter-active .comment-sheet,
+.sheet-leave-active .comment-sheet {
+  transition: transform 0.22s ease;
+}
+
+.sheet-enter-from,
+.sheet-leave-to {
+  opacity: 0;
+}
+
+.sheet-enter-from .comment-sheet,
+.sheet-leave-to .comment-sheet {
+  transform: translateY(100%);
+}
+
 html[data-theme='light'] .player-bg {
   opacity: 0.22;
 }
