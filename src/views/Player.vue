@@ -296,7 +296,7 @@ async function toggleReplies(comment) {
       </div>
     </div>
 
-    <transition name="sheet">
+    <transition name="sheet" :duration="320">
       <div v-if="commentsOpen" class="comment-mask" @click.self="commentsOpen = false">
       <div class="comment-sheet">
         <div class="sheet-head">
@@ -377,19 +377,9 @@ async function toggleReplies(comment) {
 </template>
 
 <style scoped>
-.sheet-enter-active,
-.sheet-leave-active {
-  transition: opacity 0.24s ease;
-}
-
 .sheet-enter-active .comment-sheet,
 .sheet-leave-active .comment-sheet {
-  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.sheet-enter-from,
-.sheet-leave-to {
-  opacity: 0;
+  transition: transform 0.32s cubic-bezier(0.34, 1.2, 0.64, 1);
 }
 
 .sheet-enter-from .comment-sheet,
@@ -447,6 +437,16 @@ html[data-theme='light'] .art {
   height: 100%;
   padding: calc(14px + env(safe-area-inset-top)) 22px calc(16px + env(safe-area-inset-bottom));
   overflow: hidden;
+  animation: player-in 0.34s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes player-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
 }
 
 .player-bg {

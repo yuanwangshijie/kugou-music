@@ -186,7 +186,7 @@ onMounted(async () => {
 
     <div v-if="loading" class="loading">正在加载…</div>
 
-    <transition name="sheet">
+    <transition name="sheet" :duration="320">
       <div v-if="qualityOpen" class="quality-mask" @click.self="qualityOpen = false">
       <div class="quality-sheet">
         <div class="sheet-head">
@@ -212,19 +212,9 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.sheet-enter-active,
-.sheet-leave-active {
-  transition: opacity 0.24s ease;
-}
-
 .sheet-enter-active .quality-sheet,
 .sheet-leave-active .quality-sheet {
-  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.sheet-enter-from,
-.sheet-leave-to {
-  opacity: 0;
+  transition: transform 0.32s cubic-bezier(0.34, 1.2, 0.64, 1);
 }
 
 .sheet-enter-from .quality-sheet,

@@ -66,11 +66,9 @@ watch(
 <template>
   <div ref="shellRef" class="shell">
     <router-view v-slot="{ Component }">
-      <transition name="page" mode="out-in">
-        <keep-alive :include="['Discover', 'Mine']">
-          <component :is="Component" />
-        </keep-alive>
-      </transition>
+      <keep-alive :include="['Discover', 'Mine']">
+        <component :is="Component" />
+      </keep-alive>
     </router-view>
   </div>
   <div v-if="!route.meta.fullscreen" class="bottom-dock">
