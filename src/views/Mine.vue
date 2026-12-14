@@ -133,11 +133,12 @@ async function mobileLogin() {
     return
   }
   logging.value = true
+  const register = loginMode.value === 'register'
   try {
     await api.cellphoneLogin(phone, code.value.trim())
     code.value = ''
     await loadUser()
-    showToast('登录成功')
+    showToast(register ? '注册并登录成功' : '登录成功')
   } catch (error) {
     showToast(error.message)
   } finally {
@@ -293,6 +294,9 @@ async function install() {
       <div class="login-tabs">
         <button :class="{ active: loginMode === 'qr' }" @click="loginMode = 'qr'">扫码登录</button>
         <button :class="{ active: loginMode === 'mobile' }" @click="loginMode = 'mobile'">手机号登录</button>
+        <button :class="{ active: loginMode === 'register' }" @click="loginMode = 'register'">
+          手机号注册
+        </button>
       </div>
 
       <template v-if="loginMode === 'qr'">
@@ -301,7 +305,13 @@ async function install() {
       </template>
 
       <template v-else>
-        <p class="login-desc">使用酷狗绑定手机号，接收短信验证码登录</p>
+        <p class="login-desc">
+          {{
+            loginMode === 'register'
+              ? '输入手机号获取验证码，未注册的手机号验证后会自动创建酷狗账号'
+              : '使用酷狗绑定手机号，接收短信验证码登录'
+          }}
+        </p>
         <input
           v-model="mobile"
           class="login-input"
@@ -324,7 +334,15 @@ async function install() {
           </button>
         </div>
         <button class="pill-btn" :disabled="logging" @click="mobileLogin">
-          {{ logging ? '登录中…' : '登录' }}
+          {{
+            logging
+              ? loginMode === 'register'
+                ? '注册中…'
+                : '登录中…'
+              : loginMode === 'register'
+                ? '注册并登录'
+                : '登录'
+          }}
         </button>
       </template>
     </div>
