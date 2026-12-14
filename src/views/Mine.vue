@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, auth, dailyStatus, ensureDevice, logout, markDaily } from '../api'
 import { installApp, installState } from '../pwa'
@@ -51,6 +51,23 @@ async function loadUser() {
     }
   }
 }
+
+// 切换账号时清掉上一个账号的信息并重新加载
+watch(
+  () => auth.userid,
+  (id) => {
+    if (!id) {
+      user.value = null
+      likedPlaylist.value = null
+      myPlaylists.value = []
+      return
+    }
+    if (String(user.value?.userid || '') !== String(id)) {
+      user.value = null
+      loadUser()
+    }
+  }
+)
 
 async function loadMyPlaylists() {
   try {

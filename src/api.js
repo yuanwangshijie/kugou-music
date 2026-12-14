@@ -249,7 +249,8 @@ export const api = {
     return data
   },
 
-  userDetail: () => request('/user/detail').then((j) => j.data),
+  userDetail: () =>
+    request('/user/detail', { params: { userid: auth.userid, _t: Date.now() } }).then((j) => j.data),
 
   homeDiscover: (pagesize = 4) =>
     request('/home/discover', { method: 'POST', body: { pagesize } }).then((j) =>
