@@ -129,7 +129,7 @@ input {
 .page {
   padding: calc(18px + env(safe-area-inset-top)) 16px
     calc(var(--tab-h) + 26px + env(safe-area-inset-bottom));
-  animation: page-in 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+  animation: page-in 0.18s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @keyframes page-in {
@@ -490,7 +490,7 @@ html.keyboard-open .bottom-dock {
 
 .hint-enter-active,
 .hint-leave-active {
-  transition: translate 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: translate 0.16s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .hint-enter-from,
@@ -523,7 +523,7 @@ html.keyboard-open .bottom-dock {
 
 .toast-enter-active,
 .toast-leave-active {
-  transition: translate 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: translate 0.16s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .toast-enter-from,

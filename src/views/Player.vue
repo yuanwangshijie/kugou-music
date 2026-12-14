@@ -10,6 +10,94 @@ import { fmtDuration } from '../utils'
 
 const router = useRouter()
 const lyricBox = ref(null)
+const playerEl = ref(null)
+let dragStart = null
+let dragging = false
+let dragDelta = 0
+
+function onTouchStart(event) {
+  if (event.touches.length !== 1) return
+  const target = event.target
+  if (
+    target &&
+    target.closest &&
+    target.closest('.lyrics, .progress-wrap, .controls, .bottom-actions, .comment-mask, button, input')
+  ) {
+    dragStart = null
+    return
+  }
+  const touch = event.touches[0]
+  dragStart = { x: touch.clientX, y: touch.clientY, time: Date.now() }
+  dragging = false
+  dragDelta = 0
+}
+
+function onTouchMove(event) {
+  if (!dragStart) return
+  const touch = event.touches[0]
+  const dy = touch.clientY - dragStart.y
+  const dx = touch.clientX - dragStart.x
+  if (!dragging) {
+    if (dy > 8 && Math.abs(dy) > Math.abs(dx)) dragging = true
+    else if (Math.abs(dx) > 10) {
+      dragStart = null
+      return
+    } else return
+  }
+  if (event.cancelable) event.preventDefault()
+  dragDelta = Math.max(0, dy)
+  const el = playerEl.value
+  if (el) {
+    el.style.transition = 'none'
+    el.style.transform = `translateY(${dragDelta * 0.92}px)`
+    el.style.borderRadius = `${Math.min(22, dragDelta * 0.08)}px ${Math.min(22, dragDelta * 0.08)}px 0 0`
+  }
+}
+
+function settleDrag(close) {
+  const el = playerEl.value
+  if (!el) return
+  el.style.transition = 'transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), border-radius 0.2s ease'
+  if (close) {
+    el.style.transform = 'translateY(100%)'
+    el.style.borderRadius = '22px 22px 0 0'
+    setTimeout(() => {
+      if (window.history.length > 1) router.back()
+      else router.push('/')
+    }, 200)
+  } else {
+    el.style.transform = 'translateY(0)'
+    el.style.borderRadius = '0'
+    setTimeout(() => {
+      if (el && !dragging) el.style.transition = ''
+    }, 220)
+  }
+}
+
+function onTouchEnd() {
+  if (!dragging) {
+    dragStart = null
+    return
+  }
+  const elapsed = Math.max(1, Date.now() - (dragStart?.time || Date.now()))
+  const velocity = dragDelta / elapsed
+  const close = dragDelta > 140 || (dragDelta > 90 && velocity > 0.55)
+  dragging = false
+  dragStart = null
+  dragDelta = 0
+  settleDrag(close)
+}
+
+function onTouchCancel() {
+  if (!dragging) {
+    dragStart = null
+    return
+  }
+  dragging = false
+  dragStart = null
+  dragDelta = 0
+  settleDrag(false)
+}
 
 onMounted(() => {
   document.body.style.overflow = 'hidden'
@@ -168,7 +256,15 @@ async function toggleReplies(comment) {
 </script>
 
 <template>
-  <div v-if="player.current" class="player">
+  <div
+    v-if="player.current"
+    ref="playerEl"
+    class="player"
+    @touchstart="onTouchStart"
+    @touchmove="onTouchMove"
+    @touchend="onTouchEnd"
+    @touchcancel="onTouchCancel"
+  >
     <div
       class="player-bg"
       :style="{ backgroundImage: player.current.cover ? `url(${player.current.cover})` : 'none' }"
@@ -184,6 +280,7 @@ async function toggleReplies(comment) {
       <span class="player-top-title">正在播放</span>
       <span class="top-spacer"></span>
     </header>
+    <div class="drag-handle" aria-hidden="true"></div>
 
     <div class="art-wrap">
       <div class="art" :class="{ paused: !player.playing }">
@@ -296,7 +393,7 @@ async function toggleReplies(comment) {
       </div>
     </div>
 
-    <transition name="sheet" :duration="320">
+    <transition name="sheet" :duration="240">
       <div v-if="commentsOpen" class="comment-mask" @click.self="commentsOpen = false">
       <div class="comment-sheet">
         <div class="sheet-head">
@@ -379,7 +476,7 @@ async function toggleReplies(comment) {
 <style scoped>
 .sheet-enter-active .comment-sheet,
 .sheet-leave-active .comment-sheet {
-  transition: transform 0.32s cubic-bezier(0.34, 1.2, 0.64, 1);
+  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .sheet-enter-from .comment-sheet,
@@ -437,7 +534,7 @@ html[data-theme='light'] .art {
   height: 100%;
   padding: calc(14px + env(safe-area-inset-top)) 22px calc(16px + env(safe-area-inset-bottom));
   overflow: hidden;
-  animation: player-in 0.34s cubic-bezier(0.32, 0.72, 0, 1);
+  animation: player-in 0.22s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @keyframes player-in {
@@ -481,6 +578,17 @@ html[data-theme='light'] .art {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.drag-handle {
+  position: relative;
+  z-index: 1;
+  width: 40px;
+  height: 5px;
+  border-radius: 999px;
+  margin: 4px auto 2px;
+  background: var(--glass-border);
+  flex: none;
 }
 
 .player-top-title {
