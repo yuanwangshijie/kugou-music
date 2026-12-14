@@ -87,15 +87,18 @@ input {
 }
 
 #app {
+  position: relative;
   display: flex;
   justify-content: center;
+  height: var(--app-height, 100dvh);
+  overflow: hidden;
 }
 
 .shell {
   position: relative;
   width: 100%;
   max-width: 520px;
-  height: 100dvh;
+  height: 100%;
   background: var(--bg);
   overflow-x: hidden;
   overflow-y: auto;
@@ -296,7 +299,7 @@ input {
 }
 
 .bottom-dock {
-  position: fixed;
+  position: absolute;
   left: 50%;
   bottom: 0;
   transform: translateX(-50%);
@@ -394,7 +397,7 @@ html.keyboard-open .bottom-dock {
 }
 
 .scroll-hint {
-  position: fixed;
+  position: absolute;
   left: 50%;
   translate: -50% 0;
   z-index: 30;
@@ -428,7 +431,7 @@ html.keyboard-open .bottom-dock {
 }
 
 .toast {
-  position: fixed;
+  position: absolute;
   left: 50%;
   bottom: calc(var(--tab-h) + 30px + env(safe-area-inset-bottom));
   transform: translateX(-50%);

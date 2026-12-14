@@ -10,6 +10,7 @@ import { initKeyboard } from './keyboard'
 import { initOffline } from './offline'
 import { initTheme } from './theme'
 import { initVersionCheck } from './version'
+import { initViewport } from './viewport'
 import './style.css'
 
 const router = createRouter({
@@ -30,6 +31,7 @@ createApp(App).use(router).mount('#app')
 initOffline()
 initKeyboard()
 initTheme()
+initViewport()
 initVersionCheck()
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

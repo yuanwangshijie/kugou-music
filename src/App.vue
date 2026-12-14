@@ -70,14 +70,14 @@ watch(
         <component :is="Component" />
       </keep-alive>
     </router-view>
-    <div v-if="!route.meta.fullscreen" class="bottom-dock">
-      <TabBar />
-    </div>
-    <transition name="hint">
-      <div v-if="scrollHint" class="scroll-hint" :class="scrollHintType">{{ scrollHint }}</div>
-    </transition>
-    <transition name="toast">
-      <div v-if="toastState.visible" class="toast">{{ toastState.msg }}</div>
-    </transition>
   </div>
+  <div v-if="!route.meta.fullscreen" class="bottom-dock">
+    <TabBar />
+  </div>
+  <transition name="hint">
+    <div v-if="scrollHint" class="scroll-hint" :class="scrollHintType">{{ scrollHint }}</div>
+  </transition>
+  <transition name="toast">
+    <div v-if="toastState.visible" class="toast">{{ toastState.msg }}</div>
+  </transition>
 </template>

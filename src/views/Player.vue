@@ -422,7 +422,7 @@ html[data-theme='light'] .art {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: 100%;
   padding: calc(14px + env(safe-area-inset-top)) 22px calc(16px + env(safe-area-inset-bottom));
   overflow: hidden;
 }
