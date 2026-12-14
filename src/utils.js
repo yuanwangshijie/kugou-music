@@ -2,6 +2,12 @@ export function fixImg(url, size = 240) {
   return url ? String(url).replace('{size}', size) : ''
 }
 
+export function fmtSize(bytes) {
+  if (!bytes) return '0 B'
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
 export function fmtDuration(ms) {
   const total = Math.floor((ms || 0) / 1000)
   const m = Math.floor(total / 60)

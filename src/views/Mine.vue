@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, auth, dailyStatus, ensureDevice, logout, markDaily } from '../api'
 import { installApp, installState } from '../pwa'
+import { initOffline, offlineState, removeOffline } from '../offline'
+import { fmtSize } from '../utils'
 
 defineOptions({ name: 'Mine' })
 import SongItem from '../components/SongItem.vue'
@@ -27,6 +29,7 @@ let cdTimer = null
 
 onMounted(async () => {
   history.value = getHistory()
+  initOffline()
   await ensureDevice()
   if (auth.token) loadUser()
 })
@@ -40,9 +43,11 @@ async function loadUser() {
   try {
     user.value = await api.userDetail()
     loadMyPlaylists()
-  } catch {
-    logout()
-    user.value = null
+  } catch (error) {
+    if (error.code === 51002 || error.code === 20002) {
+      logout()
+      user.value = null
+    }
   }
 }
 
@@ -196,6 +201,19 @@ function playHistory(index) {
   playList(history.value, index)
 }
 
+function playOffline(item) {
+  playList([item.song], 0)
+}
+
+async function deleteOffline(item) {
+  try {
+    await removeOffline(item.hash)
+    showToast('已删除缓存')
+  } catch (error) {
+    showToast(error.message)
+  }
+}
+
 function clearAllHistory() {
   clearHistory()
   history.value = []
@@ -330,6 +348,28 @@ async function install() {
           <div class="title">{{ item.name }}</div>
           <div class="sub">{{ item.count }} 首</div>
         </div>
+      </div>
+    </section>
+
+    <section v-if="offlineState.items.length" class="section">
+      <div class="section-head">
+        <h2>离线音乐</h2>
+        <span class="offline-size">{{ fmtSize(offlineState.totalSize) }}</span>
+      </div>
+      <div v-for="item in offlineState.items" :key="item.hash" class="offline-item">
+        <button class="offline-main" @click="playOffline(item)">
+          <img v-if="item.song.cover" class="offline-cover" :src="item.song.cover" alt="" />
+          <div v-else class="offline-cover offline-cover-fallback">♪</div>
+          <div class="offline-info">
+            <div class="offline-name">{{ item.song.name }}</div>
+            <div class="offline-meta">{{ item.song.singer }} · {{ fmtSize(item.size) }}</div>
+          </div>
+        </button>
+        <button class="offline-del" aria-label="删除缓存" @click="deleteOffline(item)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M6 6l12 12M18 6 6 18" stroke-linecap="round" />
+          </svg>
+        </button>
       </div>
     </section>
 
@@ -535,6 +575,75 @@ async function install() {
   background: rgba(76, 141, 255, 0.16);
   color: #7fb0ff;
   font-size: 13px;
+}
+
+.offline-size {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.offline-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.offline-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.offline-cover {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex: none;
+  background: var(--card-2);
+}
+
+.offline-cover-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+
+.offline-info {
+  min-width: 0;
+}
+
+.offline-name {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.offline-meta {
+  margin-top: 3px;
+  color: var(--text-3);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.offline-del {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--text-3);
+  flex: none;
 }
 
 .install-btn + .logout {

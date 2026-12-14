@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { api, ensureDevice } from './api'
+import { getOffline } from './offline'
 import { showToast } from './toast'
 
 const audio = new Audio()
@@ -127,8 +128,16 @@ async function load(index, autoplay = true) {
   player.duration = (song.duration || 0) / 1000
 
   try {
-    await ensureDevice()
-    const url = await api.songUrl(song)
+    let url = ''
+    const offline = await getOffline(song.hash)
+    if (offline) {
+      url = offline.url
+      player.lyric = offline.lyric
+      syncLyric()
+    } else {
+      await ensureDevice()
+      url = await api.songUrl(song)
+    }
     if (token !== seq) return
     if (!url) throw new Error('该歌曲暂无播放地址')
     audio.src = url
@@ -149,7 +158,7 @@ async function load(index, autoplay = true) {
       })
     }
     addHistory(song)
-    loadLyric(song, token)
+    if (!player.lyric.length) loadLyric(song, token)
     saveState()
   } catch (error) {
     if (token === seq) {

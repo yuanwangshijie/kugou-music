@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
+import { cacheSong, isCached, isCaching } from '../offline'
 import { next, player, prev, seek, toggle, toggleMode } from '../play'
 import { showToast } from '../toast'
 import { fmtDuration } from '../utils'
@@ -25,6 +26,21 @@ const durationText = computed(() => fmtDuration((player.duration || 0) * 1000))
 const modeLabel = computed(
   () => ({ list: '列表循环', single: '单曲循环', shuffle: '随机播放' }[player.mode] || '播放模式')
 )
+const cached = computed(() => (player.current ? isCached(player.current.hash) : false))
+const caching = computed(() => (player.current ? isCaching(player.current.hash) : false))
+
+function toggleCache() {
+  if (!player.current) return
+  if (cached.value) {
+    showToast('已缓存到本地')
+    return
+  }
+  if (caching.value) {
+    showToast('正在缓存中…')
+    return
+  }
+  cacheSong(player.current)
+}
 
 watch(
   () => player.lyricIndex,
@@ -209,11 +225,22 @@ async function toggleReplies(comment) {
           <path d="m18 14 3 3-3 3" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </button>
-      <button aria-label="评论" @click="openComments">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z" stroke-linejoin="round" />
-        </svg>
-      </button>
+      <div class="bottom-actions">
+        <button aria-label="评论" @click="openComments">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button :aria-label="cached ? '已缓存' : '缓存到本地'" @click="toggleCache">
+          <svg v-if="cached" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="m8.5 12.2 2.4 2.4 4.6-4.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 4v10m0 0-4-4m4 4 4-4M5 19h14" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
     </div>
 
     <div v-if="commentsOpen" class="comment-mask" @click.self="commentsOpen = false">
@@ -539,6 +566,12 @@ async function toggleReplies(comment) {
 .bottom-row svg {
   width: 20px;
   height: 20px;
+}
+
+.bottom-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .comment-mask {
