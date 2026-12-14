@@ -6,6 +6,7 @@ import Search from './views/Search.vue'
 import Mine from './views/Mine.vue'
 import ListPage from './views/ListPage.vue'
 import Player from './views/Player.vue'
+import { initKeyboard } from './keyboard'
 import { initOffline } from './offline'
 import { initTheme } from './theme'
 import { initVersionCheck } from './version'
@@ -27,6 +28,7 @@ const router = createRouter({
 createApp(App).use(router).mount('#app')
 
 initOffline()
+initKeyboard()
 initTheme()
 initVersionCheck()
 

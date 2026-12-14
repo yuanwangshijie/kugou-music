@@ -309,6 +309,10 @@ input {
   z-index: 20;
 }
 
+html.keyboard-open .bottom-dock {
+  display: none;
+}
+
 .tabbar {
   position: relative;
   display: flex;
