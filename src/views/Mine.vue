@@ -21,7 +21,6 @@ const myPlaylists = ref([])
 const loginMode = ref('qr')
 const mobile = ref('')
 const code = ref('')
-const password = ref('')
 const sending = ref(false)
 const logging = ref(false)
 const countdown = ref(0)
@@ -108,7 +107,7 @@ async function sendCode() {
   }
   sending.value = true
   try {
-    await api.sendCode(phone, loginMode.value === 'register' ? 1 : undefined)
+    await api.sendCode(phone)
     showToast('验证码已发送')
     countdown.value = 60
     clearInterval(cdTimer)
@@ -134,45 +133,11 @@ async function mobileLogin() {
     return
   }
   logging.value = true
-  const register = loginMode.value === 'register'
   try {
     await api.cellphoneLogin(phone, code.value.trim())
     code.value = ''
     await loadUser()
-    showToast(register ? '注册并登录成功' : '登录成功')
-  } catch (error) {
-    showToast(error.message)
-  } finally {
-    logging.value = false
-  }
-}
-
-async function mobileRegister() {
-  const phone = mobile.value.trim()
-  if (!/^1\d{10}$/.test(phone)) {
-    showToast('请输入 11 位手机号')
-    return
-  }
-  if (!code.value.trim()) {
-    showToast('请输入验证码')
-    return
-  }
-  if (password.value.length < 6 || password.value.length > 20) {
-    showToast('密码需要 6-20 位')
-    return
-  }
-  logging.value = true
-  try {
-    await api.register(phone, code.value.trim(), password.value)
-    code.value = ''
-    password.value = ''
-    if (auth.token) {
-      await loadUser()
-      showToast('注册成功')
-    } else {
-      showToast('注册成功，请登录')
-      loginMode.value = 'mobile'
-    }
+    showToast('登录成功')
   } catch (error) {
     showToast(error.message)
   } finally {
@@ -328,9 +293,6 @@ async function install() {
       <div class="login-tabs">
         <button :class="{ active: loginMode === 'qr' }" @click="loginMode = 'qr'">扫码登录</button>
         <button :class="{ active: loginMode === 'mobile' }" @click="loginMode = 'mobile'">手机号登录</button>
-        <button :class="{ active: loginMode === 'register' }" @click="loginMode = 'register'">
-          手机号注册
-        </button>
       </div>
 
       <template v-if="loginMode === 'qr'">
@@ -339,13 +301,7 @@ async function install() {
       </template>
 
       <template v-else>
-        <p class="login-desc">
-          {{
-            loginMode === 'register'
-              ? '输入手机号获取验证码，未注册的手机号验证后会自动创建酷狗账号'
-              : '使用酷狗绑定手机号，接收短信验证码登录'
-          }}
-        </p>
+        <p class="login-desc">使用酷狗绑定手机号，接收短信验证码登录</p>
         <input
           v-model="mobile"
           class="login-input"
@@ -367,29 +323,8 @@ async function install() {
             {{ countdown > 0 ? countdown + 's' : '获取验证码' }}
           </button>
         </div>
-        <input
-          v-if="loginMode === 'register'"
-          v-model="password"
-          class="login-input"
-          type="password"
-          maxlength="20"
-          autocomplete="new-password"
-          placeholder="设置密码（6-20 位）"
-        />
-        <button
-          class="pill-btn"
-          :disabled="logging"
-          @click="loginMode === 'register' ? mobileRegister() : mobileLogin()"
-        >
-          {{
-            logging
-              ? loginMode === 'register'
-                ? '注册中…'
-                : '登录中…'
-              : loginMode === 'register'
-                ? '注册并登录'
-                : '登录'
-          }}
+        <button class="pill-btn" :disabled="logging" @click="mobileLogin">
+          {{ logging ? '登录中…' : '登录' }}
         </button>
       </template>
     </div>

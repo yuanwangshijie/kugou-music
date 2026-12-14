@@ -234,34 +234,7 @@ export const api = {
     return data.status
   },
 
-  sendCode: (mobile, businessid) =>
-    request('/captcha/sent', {
-      method: 'POST',
-      body: businessid ? { mobile, businessid } : { mobile },
-    }),
-
-  async register(mobile, code, password) {
-    const json = await request('/register/mobile', {
-      method: 'POST',
-      body: { mobile, code, password },
-    })
-    const ok = json.status === 1 || json.errorCode === 0
-    if (!ok) {
-      const error = new Error(json.errorMsg || json.error_msg || '注册失败')
-      error.code = json.errorCode
-      throw error
-    }
-    const data = json.data || {}
-    if (data.token && data.userid) {
-      auth.token = data.token
-      auth.userid = String(data.userid)
-      if (data.t1) auth.t1 = data.t1
-      localStorage.setItem('kg_token', auth.token)
-      localStorage.setItem('kg_userid', auth.userid)
-      if (data.t1) localStorage.setItem('kg_t1', auth.t1)
-    }
-    return json
-  },
+  sendCode: (mobile) => request('/captcha/sent', { method: 'POST', body: { mobile } }),
 
   async cellphoneLogin(mobile, code) {
     const json = await request('/login/cellphone', { method: 'POST', body: { mobile, code } })
