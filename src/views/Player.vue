@@ -375,6 +375,49 @@ async function toggleReplies(comment) {
 </template>
 
 <style scoped>
+html[data-theme='light'] .player-bg {
+  opacity: 0.22;
+}
+
+html[data-theme='light'] .player-mask {
+  background: linear-gradient(
+    180deg,
+    rgba(245, 247, 251, 0.4),
+    rgba(245, 247, 251, 0.93) 62%,
+    #f5f7fb
+  );
+}
+
+html[data-theme='light'] .progress {
+  background: linear-gradient(
+    to right,
+    var(--primary) var(--p, 0%),
+    rgba(15, 23, 42, 0.14) var(--p, 0%)
+  );
+}
+
+html[data-theme='light'] .progress::-webkit-slider-thumb {
+  background: var(--primary);
+}
+
+html[data-theme='light'] .progress::-moz-range-thumb {
+  background: var(--primary);
+}
+
+html[data-theme='light'] .play-btn {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(59, 124, 255, 0.35);
+}
+
+html[data-theme='light'] .ctrl:active {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme='light'] .art {
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.18);
+}
+
 .player {
   position: relative;
   display: flex;

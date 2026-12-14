@@ -14,6 +14,7 @@
 - 记住上次播放：刷新后恢复歌曲、队列、进度与播放模式
 - 离线缓存：播放时自动缓存当前歌，列表/榜单支持全部缓存，「我的」页查看/删除离线音乐；断网时有离线提示，仅可播放已缓存歌曲
 - 版本更新：部署新版本后，已打开的页面会自动检测并强制刷新（保留当前路由，播放状态会恢复）
+- 日间 / 夜间主题：默认跟随系统，可在「我的」右上角图标切换
 - 本地播放历史
 - 适配手机安全区与底部导航，桌面端居中显示
 
@@ -91,7 +92,7 @@ docker run -d --name kugou-music -p 8080:8080 kugou-music
 
 访问 `http://服务器IP:8080`。
 
-推送 `main` 分支或 `v*` 标签时，`.github/workflows/release.yml` 会自动构建并推送镜像到 `ghcr.io/yuanwangshijie/kugou-music`，同时更新 `latest`。首次使用需在仓库 Settings → Actions → General 中允许 workflow 写入 Packages。
+推送 `main` 分支或 `v*` 标签时，`.github/workflows/build.yml` 会自动构建并推送镜像到 `ghcr.io/yuanwangshijie/kugou-music`，同时更新 `latest`。首次使用需在仓库 Settings → Actions → General 中允许 workflow 写入 Packages。
 
 每天 03:00 UTC 还会自动清理旧的 Actions 运行记录和 GHCR 镜像版本：Actions 只保留最新一条运行记录，镜像只保留最新版本（`latest` 受保护）。
 

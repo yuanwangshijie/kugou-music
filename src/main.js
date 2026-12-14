@@ -7,6 +7,7 @@ import Mine from './views/Mine.vue'
 import ListPage from './views/ListPage.vue'
 import Player from './views/Player.vue'
 import { initOffline } from './offline'
+import { initTheme } from './theme'
 import { initVersionCheck } from './version'
 import './style.css'
 
@@ -26,6 +27,7 @@ const router = createRouter({
 createApp(App).use(router).mount('#app')
 
 initOffline()
+initTheme()
 initVersionCheck()
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

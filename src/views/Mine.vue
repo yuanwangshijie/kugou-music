@@ -9,6 +9,7 @@ import { fmtSize } from '../utils'
 defineOptions({ name: 'Mine' })
 import SongItem from '../components/SongItem.vue'
 import { clearHistory, getHistory, playList, player, toggle } from '../play'
+import { themeState, toggleTheme } from '../theme'
 import { showToast } from '../toast'
 
 const router = useRouter()
@@ -243,6 +244,29 @@ async function install() {
         <h1>我的</h1>
         <p>登录后领取每日 VIP</p>
       </div>
+      <button
+        class="theme-btn"
+        :aria-label="themeState.effective === 'dark' ? '切换为日间模式' : '切换为夜间模式'"
+        :title="themeState.effective === 'dark' ? '日间模式' : '夜间模式'"
+        @click="toggleTheme"
+      >
+        <svg
+          v-if="themeState.effective === 'dark'"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+        >
+          <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5z" stroke-linejoin="round" />
+        </svg>
+        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="4" />
+          <path
+            d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6"
+            stroke-linecap="round"
+          />
+        </svg>
+      </button>
     </header>
 
     <div v-if="user" class="profile">
@@ -405,6 +429,27 @@ async function install() {
 </template>
 
 <style scoped>
+.theme-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--card);
+  color: var(--text-2);
+  flex: none;
+}
+
+.theme-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.theme-btn:active {
+  transform: scale(0.94);
+}
+
 .profile,
 .login-card {
   display: flex;
