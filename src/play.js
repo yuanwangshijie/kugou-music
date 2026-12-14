@@ -73,9 +73,11 @@ function syncLyric() {
 
 audio.addEventListener('play', () => {
   player.playing = true
+  if (isMediaSessionSupported()) navigator.mediaSession.playbackState = 'playing'
 })
 audio.addEventListener('pause', () => {
   player.playing = false
+  if (isMediaSessionSupported()) navigator.mediaSession.playbackState = 'paused'
 })
 audio.addEventListener('timeupdate', () => {
   player.currentTime = audio.currentTime || 0
@@ -84,10 +86,16 @@ audio.addEventListener('timeupdate', () => {
     lastSave = Date.now()
     saveState()
   }
+  if (Date.now() - lastPositionUpdate > 1000) {
+    lastPositionUpdate = Date.now()
+    updatePositionState()
+  }
 })
 audio.addEventListener('loadedmetadata', () => {
   player.duration = audio.duration || 0
+  updatePositionState()
 })
+audio.addEventListener('seeked', updatePositionState)
 audio.addEventListener('ended', () => {
   if (player.mode === 'single') {
     audio.currentTime = 0
@@ -96,6 +104,89 @@ audio.addEventListener('ended', () => {
     next()
   }
 })
+
+// 锁屏 / 控制中心媒体控制（iOS 只有注册了 previoustrack / nexttrack 才会显示切歌按钮）
+function isMediaSessionSupported() {
+  return typeof navigator !== 'undefined' && 'mediaSession' in navigator
+}
+
+function bindAction(action, handler) {
+  try {
+    navigator.mediaSession.setActionHandler(action, handler)
+  } catch {
+    // 浏览器不支持该动作时忽略
+  }
+}
+
+function mediaArtworkUrl(url) {
+  if (!url) return ''
+  const proxied = url.startsWith('http://') ? `/media/?url=${encodeURIComponent(url)}` : url
+  try {
+    return new URL(proxied, window.location.href).toString()
+  } catch {
+    return proxied
+  }
+}
+
+function updateMediaSession(song) {
+  if (!isMediaSessionSupported() || typeof MediaMetadata === 'undefined') return
+  const artwork = []
+  if (song?.cover) {
+    artwork.push({ src: mediaArtworkUrl(song.cover), sizes: '240x240', type: 'image/jpeg' })
+    const big = song.cover.replace('/240/', '/512/')
+    if (big !== song.cover) {
+      artwork.push({ src: mediaArtworkUrl(big), sizes: '512x512', type: 'image/jpeg' })
+    }
+  }
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: song?.name || '',
+    artist: song?.singer || '',
+    album: song?.album || '',
+    artwork,
+  })
+}
+
+function updatePositionState() {
+  if (!isMediaSessionSupported() || typeof navigator.mediaSession.setPositionState !== 'function') return
+  const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0
+  if (!duration) return
+  try {
+    navigator.mediaSession.setPositionState({
+      duration,
+      position: Math.min(Math.max(audio.currentTime || 0, 0), duration),
+      playbackRate: 1,
+    })
+  } catch {
+    // 位置状态更新失败不影响播放
+  }
+}
+
+let lastPositionUpdate = 0
+
+if (isMediaSessionSupported()) {
+  bindAction('play', () => {
+    if (audio.paused) audio.play().catch(() => {})
+  })
+  bindAction('pause', () => audio.pause())
+  bindAction('previoustrack', () => prev())
+  bindAction('nexttrack', () => next())
+  bindAction('stop', () => {
+    audio.pause()
+    audio.currentTime = 0
+  })
+  bindAction('seekto', (details) => {
+    if (details && typeof details.seekTime === 'number') seek(details.seekTime)
+  })
+  bindAction('seekbackward', (details) => {
+    seek(Math.max(0, (audio.currentTime || 0) - (details?.seekOffset || 10)))
+  })
+  bindAction('seekforward', (details) => {
+    const max =
+      Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : player.duration || 0
+    const target = (audio.currentTime || 0) + (details?.seekOffset || 10)
+    seek(max ? Math.min(max, target) : target)
+  })
+}
 
 function addHistory(song) {
   if (!song?.hash) return
@@ -144,6 +235,7 @@ async function load(index, autoplay = true) {
     const playUrl =
       !offline && url.startsWith('http://') ? `/media/?url=${encodeURIComponent(url)}` : url
     audio.src = playUrl
+    updateMediaSession(song)
     if (!offline && url) cacheSong(song, { url, silent: true }).catch(() => {})
     if (resumeTime > 0) {
       const target = resumeTime
