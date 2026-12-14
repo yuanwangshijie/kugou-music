@@ -40,6 +40,15 @@ VITE_API_BASE=https://你的-api-域名 npm run build
 
 API 服务已内置 CORS，可直接跨域调用。
 
+## 安装到桌面（PWA）
+
+构建后的站点在 HTTPS 或 localhost 下支持安装为独立应用：
+
+- Chrome / Edge：地址栏的安装图标，或「我的」页点击“添加到桌面”
+- iOS Safari：分享 → 添加到主屏幕
+
+已提供 `manifest.webmanifest`、192/512 图标和 Service Worker，静态资源会做运行时缓存，API 请求不走缓存。
+
 ## Docker
 
 镜像内已经包含前端 Nginx 和 API 服务，只需暴露 8080 端口，容器内 `/api` 会反代到 API 服务（3000 不对外）。

@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, auth, dailyStatus, ensureDevice, logout, markDaily } from '../api'
+import { installApp, installState } from '../pwa'
 
 defineOptions({ name: 'Mine' })
 import SongItem from '../components/SongItem.vue'
@@ -208,6 +209,11 @@ function doLogout() {
   myPlaylists.value = []
   showToast('已退出登录')
 }
+
+async function install() {
+  const accepted = await installApp()
+  if (accepted) showToast('已添加到桌面')
+}
 </script>
 
 <template>
@@ -342,6 +348,7 @@ function doLogout() {
       />
     </section>
 
+    <button v-if="installState.available" class="install-btn" @click="install">添加到桌面</button>
     <button v-if="user" class="logout" @click="doLogout">退出登录</button>
 
     <div v-if="qr" class="qr-mask" @click.self="closeQr">
@@ -517,6 +524,21 @@ function doLogout() {
   background: linear-gradient(135deg, #ff5f7e, #ff8a5c);
   color: #fff;
   font-size: 34px;
+}
+
+.install-btn {
+  display: block;
+  width: 100%;
+  height: 42px;
+  margin-top: 24px;
+  border-radius: 999px;
+  background: rgba(76, 141, 255, 0.16);
+  color: #7fb0ff;
+  font-size: 13px;
+}
+
+.install-btn + .logout {
+  margin-top: 10px;
 }
 
 .logout {
