@@ -140,7 +140,10 @@ async function load(index, autoplay = true) {
     }
     if (token !== seq) return
     if (!url) throw new Error('该歌曲暂无播放地址')
-    audio.src = url
+    // HTTPS 页面不能直接播放 http 音频，统一走同源 /media 代理
+    const playUrl =
+      !offline && url.startsWith('http://') ? `/media/?url=${encodeURIComponent(url)}` : url
+    audio.src = playUrl
     if (!offline && url) cacheSong(song, { url, silent: true }).catch(() => {})
     if (resumeTime > 0) {
       const target = resumeTime
