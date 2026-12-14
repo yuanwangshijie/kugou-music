@@ -1,0 +1,430 @@
+import { reactive } from 'vue'
+import { fixImg, parseLrc, toSong } from './utils'
+
+const BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/$/, '')
+
+export const auth = reactive({
+  token: localStorage.getItem('kg_token') || '',
+  userid: localStorage.getItem('kg_userid') || '',
+  t1: localStorage.getItem('kg_t1') || '',
+})
+
+function loadQuality() {
+  const saved = localStorage.getItem('kg_quality')
+  if (saved === 'flac') return 'flac'
+  const value = Number(saved)
+  return value === 320 || value === 128 ? value : 128
+}
+
+export const settings = reactive({
+  quality: loadQuality(),
+})
+
+export function setQuality(value) {
+  settings.quality = value
+  localStorage.setItem('kg_quality', String(value))
+}
+
+let dfid = localStorage.getItem('kg_dfid') || ''
+
+function createDevice() {
+  const hex = (n) =>
+    Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+  const data = {
+    guid: `${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[Math.floor(Math.random() * 4)]}${hex(3)}-${hex(12)}`,
+    dev: Array.from(
+      { length: 10 },
+      () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[Math.floor(Math.random() * 36)]
+    ).join(''),
+    mac: '02:00:00:00:00:00',
+    mid: String(Date.now()) + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'),
+  }
+  localStorage.setItem('kg_device', JSON.stringify(data))
+  return data
+}
+
+const device = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('kg_device') || 'null')
+    if (saved?.guid) return saved
+  } catch {
+    // 设备信息损坏时重新生成
+  }
+  return createDevice()
+})()
+
+const ERROR_TEXT = {
+  20002: '请先登录',
+  20010: '请求参数错误',
+  20020: '验证码错误或已过期',
+  20028: '账号被风控，请稍后再试',
+  51002: '登录已失效，请重新登录',
+  131001: '今天已经领过了',
+}
+
+function query(params) {
+  if (!params) return ''
+  const str = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&')
+  return str ? `?${str}` : ''
+}
+
+async function request(path, { method = 'GET', params, body } = {}) {
+  const headers = {}
+  const parts = []
+  if (auth.token) parts.push(`token=${auth.token}`)
+  if (auth.userid) parts.push(`userid=${auth.userid}`)
+  if (dfid) parts.push(`dfid=${dfid}`)
+  if (auth.t1) parts.push(`t1=${auth.t1}`)
+  if (device.mid) parts.push(`KUGOU_API_MID=${device.mid}`)
+  if (device.guid) parts.push(`KUGOU_API_GUID=${device.guid}`)
+  if (device.dev) parts.push(`KUGOU_API_DEV=${device.dev}`)
+  if (device.mac) parts.push(`KUGOU_API_MAC=${device.mac}`)
+  if (parts.length) headers.Authorization = parts.join(';')
+  if (body) headers['Content-Type'] = 'application/json'
+
+  // 服务端缓存不区分 POST 请求体，加时间戳避免翻页/换场景命中旧结果
+  const finalParams = method === 'POST' ? { ...params, _t: Date.now() } : params
+
+  let res
+  try {
+    res = await fetch(BASE + path + query(finalParams), {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new Error('无法连接 API 服务，请确认已启动 npm run api')
+  }
+
+  const json = await res.json().catch(() => null)
+  if (!json) throw new Error(`服务异常 (${res.status})`)
+  const code = Number(json.error_code)
+  if (code === 20028) throw new Error(ERROR_TEXT[20028])
+  if (json.status === 0 && code) {
+    const detail = typeof json.data === 'string' ? json.data : ''
+    const error = new Error(detail || ERROR_TEXT[code] || json.error_msg || `请求失败 (${code})`)
+    error.code = code
+    throw error
+  }
+  return json
+}
+
+let devicePromise = null
+
+export async function ensureDevice() {
+  if (dfid) return
+  if (!devicePromise) {
+    devicePromise = request('/register/dev')
+      .then((json) => {
+        dfid = json?.data?.dfid || ''
+        if (dfid) localStorage.setItem('kg_dfid', dfid)
+      })
+      .catch(() => {
+        // 设备注册失败不阻塞匿名浏览
+      })
+      .finally(() => {
+        devicePromise = null
+      })
+  }
+  return devicePromise
+}
+
+export function logout() {
+  auth.token = ''
+  auth.userid = ''
+  auth.t1 = ''
+  localStorage.removeItem('kg_token')
+  localStorage.removeItem('kg_userid')
+  localStorage.removeItem('kg_t1')
+}
+
+function todayKey() {
+  return new Date()
+    .toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+    .replace(/\//g, '-')
+}
+
+const DAILY_SIGN_KEY = 'kg_sign_ok'
+const DAILY_VIP_KEY = 'kg_vip_ok'
+const DAILY_UPGRADE_KEY = 'kg_upgrade_ok'
+const DAILY_KEYS = { sign: DAILY_SIGN_KEY, vip: DAILY_VIP_KEY, upgrade: DAILY_UPGRADE_KEY }
+
+function dailyDone(key) {
+  const today = todayKey()
+  return localStorage.getItem(key) === today || localStorage.getItem('kg_daily_ok') === today
+}
+
+export const dailyStatus = reactive({
+  sign: dailyDone(DAILY_SIGN_KEY),
+  vip: dailyDone(DAILY_VIP_KEY),
+  upgrade: dailyDone(DAILY_UPGRADE_KEY),
+})
+
+export function markDaily(kind) {
+  localStorage.setItem(DAILY_KEYS[kind], todayKey())
+  dailyStatus[kind] = true
+}
+
+async function songUrl(song) {
+  const json = await request('/song/url', {
+    params: {
+      hash: song.hash,
+      album_id: song.albumId || 0,
+      album_audio_id: song.audioId || 0,
+      quality: settings.quality,
+    },
+  })
+  const url = json.url?.[0] || json.data?.url?.[0] || json.backupUrl?.[0] || ''
+  if (!url) throw new Error(json.status === 2 ? '该歌曲需要登录或 VIP' : '该歌曲暂无播放地址')
+  return url
+}
+
+async function lyric(song) {
+  const search = await request('/search/lyric', {
+    params: { hash: song.hash, duration: song.duration || 0 },
+  })
+  const candidate = (search.candidates || [])[0]
+  if (!candidate?.id || !candidate?.accesskey) return []
+  const json = await request('/lyric', {
+    params: { id: candidate.id, accesskey: candidate.accesskey, decode: 1, fmt: 'lrc' },
+  })
+  return parseLrc(json.decodeContent || '')
+}
+
+export const api = {
+  async qrKey() {
+    const json = await request('/login/qr/key', { params: { type: 'web' } })
+    return { key: json.data?.qrcode, img: json.data?.qrcode_img }
+  },
+
+  async qrCheck(key) {
+    const json = await request('/login/qr/check', { params: { key } })
+    const data = json.data || {}
+    if (data.status === 4 && data.token && data.userid) {
+      auth.token = data.token
+      auth.userid = String(data.userid)
+      if (data.t1) auth.t1 = data.t1
+      localStorage.setItem('kg_token', auth.token)
+      localStorage.setItem('kg_userid', auth.userid)
+      if (data.t1) localStorage.setItem('kg_t1', auth.t1)
+    }
+    return data.status
+  },
+
+  sendCode: (mobile) => request('/captcha/sent', { method: 'POST', body: { mobile } }),
+
+  async cellphoneLogin(mobile, code) {
+    const json = await request('/login/cellphone', { method: 'POST', body: { mobile, code } })
+    const data = json.data || {}
+    if (!data.token || !data.userid) throw new Error('登录失败，请检查验证码')
+    auth.token = data.token
+    auth.userid = String(data.userid)
+    if (data.t1) auth.t1 = data.t1
+    localStorage.setItem('kg_token', auth.token)
+    localStorage.setItem('kg_userid', auth.userid)
+    if (data.t1) localStorage.setItem('kg_t1', auth.t1)
+    return data
+  },
+
+  userDetail: () => request('/user/detail').then((j) => j.data),
+
+  homeDiscover: (pagesize = 4) =>
+    request('/home/discover', { method: 'POST', body: { pagesize } }).then((j) =>
+      (j.data?.items || []).map((item) => toSong(item.song_info)).filter((s) => s.hash)
+    ),
+
+  newSongs: (pagesize = 12) =>
+    request('/top/song', { method: 'POST', body: { pagesize } }).then((j) =>
+      (Array.isArray(j.data) ? j.data : []).map(toSong).filter((s) => s.hash)
+    ),
+
+  ranks: () =>
+    request('/rank/list').then((j) =>
+      (j.data?.info || []).map((r) => ({
+        id: r.rankid,
+        title: r.rankname,
+        cover: fixImg(r.img_9 || r.imgurl),
+      }))
+    ),
+
+  topPlaylists: (pagesize = 8) =>
+    request('/top/playlist', { method: 'POST', body: { pagesize } }).then((j) =>
+      (j.data?.special_list || []).map((p) => ({
+        id: p.global_collection_id,
+        title: p.specialname,
+        cover: fixImg(p.imgurl),
+      }))
+    ),
+
+  rankSongs: (rankid) =>
+    request('/rank/audio', { method: 'POST', body: { rankid, pagesize: 50 } }).then((j) =>
+      (j.data?.songlist || []).map(toSong).filter((s) => s.hash)
+    ),
+
+  playlistSongs: (id) =>
+    request('/playlist/track/all', { params: { id, pagesize: 50 } }).then((j) =>
+      (j.data?.songs || []).map(toSong).filter((s) => s.hash)
+    ),
+
+  myPlaylists: () =>
+    request('/user/playlist', { method: 'POST', body: { pagesize: 200 } }).then((j) => {
+      const items = (j.data?.info || [])
+        .filter(
+          (p) => String(p.list_create_userid) === auth.userid || p.name === '我喜欢'
+        )
+        .map((p) => ({
+          id: p.list_create_gid || p.global_collection_id || p.listid,
+          listid: p.listid,
+          name: p.name || '未命名歌单',
+          cover: fixImg(p.pic || p.imgurl || ''),
+          count: p.songcount || p.count || 0,
+        }))
+      return {
+        liked: items.find((p) => p.name === '我喜欢') || null,
+        playlists: items.filter((p) => p.name !== '我喜欢'),
+      }
+    }),
+
+  search: (keywords, page = 1) =>
+    request('/search', { params: { keywords, type: 'song', page, pagesize: 20 } }).then((j) => ({
+      total: j.data?.total || 0,
+      songs: (j.data?.lists || []).map(toSong).filter((s) => s.hash),
+    })),
+
+  songUrl,
+  lyric,
+
+  musicComments: (song, page = 1, pagesize = 20) =>
+    request('/comment/music', {
+      method: 'POST',
+      params: {
+        mixsongid: song.trackId || song.audioId,
+        hash: song.hash,
+        childrenid: song.trackId || song.audioId,
+        page,
+        pagesize,
+      },
+    }).then((j) => {
+      if (j.status !== 1) throw new Error(j.msg || '评论加载失败')
+      return {
+        total: j.count || 0,
+        comments: (j.list || []).map((c) => ({
+          id: c.id,
+          user: c.user_name || '匿名',
+          pic: c.user_pic || '',
+          content: c.content || '',
+          time: c.addtime || '',
+          likes: c.like?.count || 0,
+          replyCount: c.reply_num || 0,
+        })),
+      }
+    }),
+
+  commentReplies: (song, commentId, page = 1, pagesize = 10) =>
+    request('/comment/floor', {
+      method: 'POST',
+      params: {
+        special_id: song.trackId || song.audioId,
+        tid: commentId,
+        mixsongid: song.trackId || song.audioId,
+        page,
+        pagesize,
+      },
+    }).then((j) => {
+      if (j.status !== 1) throw new Error(j.msg || '回复加载失败')
+      return {
+        total: j.comments_num || 0,
+        replies: (j.list || []).map((r) => ({
+          id: r.id || r.tid,
+          user: r.user_name || '匿名',
+          content: r.content || '',
+          likes: r.like?.count || 0,
+        })),
+      }
+    }),
+
+  aiFreeScenes: () =>
+    request('/ai/free/scene').then((j) =>
+      (j.data?.scenes || []).map((scene) => ({
+        id: scene.scene_id,
+        name: scene.scene_name,
+        tagid: Number(scene.tagid),
+      }))
+    ),
+
+  aiFreeRecommend: (page = 1, pagesize = 20) =>
+    request('/ai/free/recommend', { method: 'POST', body: { page, pagesize, source: 2 } }).then(
+      (j) => ({
+        songs: (j.data?.list || []).map(toSong).filter((s) => s.hash),
+      })
+    ),
+
+  aiFreeSceneSongs: (tagid, pagesize = 6) =>
+    request('/ai/free/scene/song', {
+      method: 'POST',
+      params: { tagid, pagesize },
+      body: { pagesize },
+    }).then((j) => ({
+      songs: (j.data?.list || []).map(toSong).filter((s) => s.hash),
+      isEnd: j.data?.is_end === 1,
+    })),
+
+  aiFreeRadioSongs: (mode = 'normal') =>
+    request('/ai/free/radio/song', { method: 'POST', body: { mode, action: 'login' } }).then(
+      (j) => ({
+        songs: (j.data?.song_list || []).map(toSong).filter((s) => s.hash),
+      })
+    ),
+
+  signIn: () => request('/youth/vip', { method: 'POST' }),
+  dayVip: () => request('/youth/day/vip', { method: 'POST', params: { receive_day: todayKey() } }),
+  upgradeVip: () => request('/youth/day/vip/upgrade', { method: 'POST' }),
+}
+
+// 登录后自动签到并领取每日 VIP，两项各自记录，失败下次启动重试
+export async function autoDaily() {
+  if (!auth.token || !auth.userid) return { status: 'skip' }
+
+  const needSign = !dailyDone(DAILY_SIGN_KEY)
+  const needVip = !dailyDone(DAILY_VIP_KEY)
+  const needUpgrade = !dailyDone(DAILY_UPGRADE_KEY)
+  if (!needSign && !needVip && !needUpgrade) return { status: 'done' }
+
+  await ensureDevice()
+  const errors = []
+
+  if (needSign) {
+    try {
+      await api.signIn()
+      markDaily('sign')
+    } catch (error) {
+      if (error.code === 30000) markDaily('sign')
+      else errors.push(`签到：${error.message}`)
+    }
+  }
+
+  if (needVip) {
+    try {
+      await api.dayVip()
+      markDaily('vip')
+    } catch (error) {
+      if (error.code === 131001) markDaily('vip')
+      else errors.push(`VIP：${error.message}`)
+    }
+  }
+
+  if (needUpgrade && dailyDone(DAILY_VIP_KEY)) {
+    try {
+      await api.upgradeVip()
+      markDaily('upgrade')
+    } catch (error) {
+      if (/一天|已|频繁/.test(error.message)) markDaily('upgrade')
+      else errors.push(`概念版VIP：${error.message}`)
+    }
+  }
+
+  return errors.length ? { status: 'fail', errors } : { status: 'ok' }
+}

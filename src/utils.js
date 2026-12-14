@@ -1,0 +1,80 @@
+export function fixImg(url, size = 240) {
+  return url ? String(url).replace('{size}', size) : ''
+}
+
+export function fmtDuration(ms) {
+  const total = Math.floor((ms || 0) / 1000)
+  const m = Math.floor(total / 60)
+  const s = String(total % 60).padStart(2, '0')
+  return `${m}:${s}`
+}
+
+// 各接口字段命名不同，统一成播放器需要的结构
+export function toSong(raw = {}) {
+  const full = raw.name || raw.filename || ''
+  let name = raw.SongName || raw.songname || raw.song_name || full
+  let singer =
+    raw.SingerName ||
+    raw.author_name ||
+    (raw.authors || []).map((a) => a.author_name).filter(Boolean).join(' / ') ||
+    (raw.singerinfo || []).map((s) => s.name).filter(Boolean).join(' / ') ||
+    ''
+
+  if (!singer && full.includes(' - ')) {
+    const i = full.indexOf(' - ')
+    singer = full.slice(0, i)
+    if (!raw.SongName && !raw.songname) name = full.slice(i + 3)
+  }
+
+  const audioInfo = raw.audio_info || {}
+
+  return {
+    hash:
+      raw.FileHash ||
+      raw.hash ||
+      raw.hash_128 ||
+      audioInfo.hash_128 ||
+      audioInfo.hash_320 ||
+      audioInfo.hash_flac ||
+      '',
+    name: name || '未知歌曲',
+    singer: singer || '未知歌手',
+    album: raw.AlbumName || raw.album_name || raw.album_info?.album_name || '',
+    albumId: raw.AlbumID || raw.album_id || raw.ori_album_id || 0,
+    audioId:
+      raw.album_audio_id ||
+      raw.Audioid ||
+      raw.audioid ||
+      raw.mixsongid ||
+      raw.add_mixsongid ||
+      raw.audio_id ||
+      0,
+    trackId: raw.audio_id || raw.Audioid || raw.audioid || raw.album_audio_id || 0,
+    cover: fixImg(
+      raw.Image ||
+        raw.album_cover ||
+        raw.trans_param?.union_cover ||
+        raw.album_info?.sizable_cover ||
+        ''
+    ),
+    duration: raw.Duration
+      ? raw.Duration * 1000
+      : raw.timelength || raw.timelength_128 || audioInfo.duration_128 || 0,
+  }
+}
+
+export function parseLrc(text) {
+  if (!text) return []
+  const lines = []
+  for (const line of text.split('\n')) {
+    const tags = [...line.matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)]
+    if (!tags.length) continue
+    const content = line.replace(/\[[^\]]*\]/g, '').trim()
+    if (!content) continue
+    for (const t of tags) {
+      const frac = t[3] ? Number(`0.${t[3]}`) : 0
+      lines.push({ time: Number(t[1]) * 60 + Number(t[2]) + frac, text: content })
+    }
+  }
+  return lines.sort((a, b) => a.time - b.time)
+}

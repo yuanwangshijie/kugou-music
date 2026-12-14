@@ -1,0 +1,24 @@
+import { createApp } from 'vue'
+import { createRouter, createWebHashHistory } from 'vue-router'
+import App from './App.vue'
+import Discover from './views/Discover.vue'
+import Search from './views/Search.vue'
+import Mine from './views/Mine.vue'
+import ListPage from './views/ListPage.vue'
+import Player from './views/Player.vue'
+import './style.css'
+
+const router = createRouter({
+  history: createWebHashHistory(),
+  routes: [
+    { path: '/', component: Discover },
+    { path: '/search', component: Search },
+    { path: '/mine', component: Mine },
+    { path: '/list', component: ListPage },
+    { path: '/player', component: Player, meta: { fullscreen: true } },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
+  ],
+  scrollBehavior: (to, from, savedPosition) => savedPosition || { top: 0 },
+})
+
+createApp(App).use(router).mount('#app')

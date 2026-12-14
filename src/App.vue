@@ -1,0 +1,76 @@
+<script setup>
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import TabBar from './components/TabBar.vue'
+import { auth, autoDaily } from './api'
+import { player } from './play'
+import { showToast, toastState } from './toast'
+
+const route = useRoute()
+const shellRef = ref(null)
+const scrollHint = ref('')
+const scrollHintType = ref('top')
+let hintTimer = null
+let edge = null
+let shellEl = null
+
+async function runDaily() {
+  const result = await autoDaily()
+  if (result.status === 'ok') showToast('今日签到和 1 天 VIP 已完成')
+  else if (result.status === 'fail') showToast(`自动执行失败：${result.errors.join('；')}`)
+}
+
+function showScrollHint(type) {
+  scrollHintType.value = type
+  scrollHint.value = type === 'top' ? '已到顶部' : '到底了'
+  clearTimeout(hintTimer)
+  hintTimer = setTimeout(() => {
+    scrollHint.value = ''
+  }, 1500)
+}
+
+function handleScroll() {
+  if (!shellEl) return
+  const top = shellEl.scrollTop <= 0
+  const bottom = shellEl.scrollTop + shellEl.clientHeight >= shellEl.scrollHeight - 2
+  const next = top ? 'top' : bottom ? 'bottom' : null
+  if (next && next !== edge) showScrollHint(next)
+  edge = next
+}
+
+onMounted(() => {
+  runDaily()
+  shellEl = shellRef.value
+  shellEl?.addEventListener('scroll', handleScroll, { passive: true })
+})
+
+onUnmounted(() => {
+  shellEl?.removeEventListener('scroll', handleScroll)
+  clearTimeout(hintTimer)
+})
+watch(
+  () => auth.token,
+  (token) => {
+    if (token) runDaily()
+  }
+)
+</script>
+
+<template>
+  <div ref="shellRef" class="shell">
+    <router-view v-slot="{ Component }">
+      <keep-alive :include="['Discover', 'Mine']">
+        <component :is="Component" />
+      </keep-alive>
+    </router-view>
+    <div v-if="!route.meta.fullscreen" class="bottom-dock">
+      <TabBar />
+    </div>
+    <transition name="hint">
+      <div v-if="scrollHint" class="scroll-hint" :class="scrollHintType">{{ scrollHint }}</div>
+    </transition>
+    <transition name="toast">
+      <div v-if="toastState.visible" class="toast">{{ toastState.msg }}</div>
+    </transition>
+  </div>
+</template>

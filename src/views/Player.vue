@@ -1,0 +1,692 @@
+<script setup>
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { api } from '../api'
+import { next, player, prev, seek, toggle, toggleMode } from '../play'
+import { showToast } from '../toast'
+import { fmtDuration } from '../utils'
+
+const router = useRouter()
+const lyricBox = ref(null)
+
+onMounted(() => {
+  document.body.style.overflow = 'hidden'
+})
+
+onUnmounted(() => {
+  document.body.style.overflow = ''
+})
+
+const progress = computed(() =>
+  player.duration ? Math.min((player.currentTime / player.duration) * 100, 100) : 0
+)
+const currentText = computed(() => fmtDuration((player.currentTime || 0) * 1000))
+const durationText = computed(() => fmtDuration((player.duration || 0) * 1000))
+const modeLabel = computed(
+  () => ({ list: '列表循环', single: '单曲循环', shuffle: '随机播放' }[player.mode] || '播放模式')
+)
+
+watch(
+  () => player.lyricIndex,
+  async (index) => {
+    if (index < 0 || !lyricBox.value) return
+    await nextTick()
+    const box = lyricBox.value
+    const el = box.querySelector('.active')
+    if (!el) return
+    const boxRect = box.getBoundingClientRect()
+    const elRect = el.getBoundingClientRect()
+    box.scrollTo({
+      top: box.scrollTop + elRect.top - boxRect.top - box.clientHeight / 2 + elRect.height / 2,
+      behavior: 'smooth',
+    })
+  }
+)
+
+function onSeek(event) {
+  seek(Number(event.target.value))
+}
+
+function back() {
+  router.back()
+}
+
+const commentsOpen = ref(false)
+const comments = ref([])
+const commentPage = ref(1)
+const commentLoading = ref(false)
+const commentTotal = ref(0)
+
+async function openComments() {
+  commentsOpen.value = true
+  comments.value = []
+  commentPage.value = 1
+  commentTotal.value = 0
+  await loadComments()
+}
+
+async function loadComments(more = false) {
+  if (commentLoading.value) return
+  const song = player.current
+  if (!song) return
+  if (more) commentPage.value += 1
+  commentLoading.value = true
+  try {
+    const result = await api.musicComments(song, commentPage.value)
+    comments.value = more ? [...comments.value, ...result.comments] : result.comments
+    commentTotal.value = result.total
+  } catch (error) {
+    showToast(error.message)
+  } finally {
+    commentLoading.value = false
+  }
+}
+
+const repliesMap = ref({})
+
+async function toggleReplies(comment) {
+  const state = repliesMap.value[comment.id]
+  if (state?.loaded) {
+    repliesMap.value = { ...repliesMap.value, [comment.id]: { ...state, open: !state.open } }
+    return
+  }
+  repliesMap.value = {
+    ...repliesMap.value,
+    [comment.id]: { loading: true, loaded: false, open: true, list: [] },
+  }
+  try {
+    const result = await api.commentReplies(player.current, comment.id)
+    repliesMap.value = {
+      ...repliesMap.value,
+      [comment.id]: { loading: false, loaded: true, open: true, list: result.replies },
+    }
+  } catch (error) {
+    showToast(error.message)
+    repliesMap.value = {
+      ...repliesMap.value,
+      [comment.id]: { loading: false, loaded: false, open: false, list: [] },
+    }
+  }
+}
+</script>
+
+<template>
+  <div v-if="player.current" class="player">
+    <div
+      class="player-bg"
+      :style="{ backgroundImage: player.current.cover ? `url(${player.current.cover})` : 'none' }"
+    ></div>
+    <div class="player-mask"></div>
+
+    <header class="player-top">
+      <button class="icon-btn" aria-label="返回" @click="back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <span class="player-top-title">正在播放</span>
+      <span class="top-spacer"></span>
+    </header>
+
+    <div class="art-wrap">
+      <div class="art" :class="{ paused: !player.playing }">
+        <img v-if="player.current.cover" :src="player.current.cover" alt="" />
+        <div v-else class="art-fallback">♪</div>
+      </div>
+    </div>
+
+    <div class="song-title">{{ player.current.name }}</div>
+    <div class="song-sub">{{ player.current.singer }}<template v-if="player.current.album"> · {{ player.current.album }}</template></div>
+
+    <div ref="lyricBox" class="lyrics">
+      <p v-if="!player.lyric.length" class="lyric-empty">暂无歌词</p>
+      <p
+        v-for="(line, i) in player.lyric"
+        :key="i"
+        class="lyric-line"
+        :class="{ active: i === player.lyricIndex }"
+        @click="seek(line.time)"
+      >
+        {{ line.text }}
+      </p>
+    </div>
+
+    <div class="progress-wrap">
+      <input
+        class="progress"
+        type="range"
+        min="0"
+        :max="player.duration || 0"
+        step="0.1"
+        :value="player.currentTime"
+        :style="{ '--p': progress + '%' }"
+        @input="onSeek"
+      />
+      <div class="time-row"><span>{{ currentText }}</span><span>{{ durationText }}</span></div>
+    </div>
+
+    <div class="controls">
+      <button class="ctrl" aria-label="上一首" @click="prev">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M18 5.5v13l-9-6.5zM6 5h2v14H6z" />
+        </svg>
+      </button>
+      <button class="play-btn" :aria-label="player.playing ? '暂停' : '播放'" @click="toggle">
+        <svg v-if="player.playing" width="30" height="30" viewBox="0 0 24 24" fill="currentColor">
+          <rect x="6" y="5" width="4" height="14" rx="1" />
+          <rect x="14" y="5" width="4" height="14" rx="1" />
+        </svg>
+        <svg v-else width="30" height="30" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M8 5.5v13l11-6.5z" />
+        </svg>
+      </button>
+      <button class="ctrl" aria-label="下一首" @click="next">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M6 5.5v13l9-6.5zM17 5h2v14h-2z" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="bottom-row">
+      <button :aria-label="modeLabel" @click="toggleMode">
+        <svg v-if="player.mode === 'list'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M17 3l3 3-3 3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M4 11V9a3 3 0 0 1 3-3h13" stroke-linecap="round" />
+          <path d="M7 21l-3-3 3-3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M20 13v2a3 3 0 0 1-3 3H4" stroke-linecap="round" />
+        </svg>
+        <svg v-else-if="player.mode === 'single'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M17 3l3 3-3 3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M4 11V9a3 3 0 0 1 3-3h13" stroke-linecap="round" />
+          <path d="M7 21l-3-3 3-3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M20 13v2a3 3 0 0 1-3 3H4" stroke-linecap="round" />
+          <path d="M11 9.5 12 9v6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M4 7h3l10 10h3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M4 17h3L17 7h3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="m18 4 3 3-3 3" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="m18 14 3 3-3 3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <button aria-label="评论" @click="openComments">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+
+    <div v-if="commentsOpen" class="comment-mask" @click.self="commentsOpen = false">
+      <div class="comment-sheet">
+        <div class="sheet-head">
+          <span>评论{{ commentTotal ? ` ${commentTotal}` : '' }}</span>
+          <button @click="commentsOpen = false">关闭</button>
+        </div>
+        <div class="sheet-body">
+          <div v-if="commentLoading && !comments.length" class="loading">加载中…</div>
+          <div v-else-if="!comments.length" class="empty">暂无评论</div>
+          <div v-for="item in comments" :key="item.id" class="comment-item">
+            <img v-if="item.pic" class="comment-avatar" :src="item.pic" alt="" />
+            <div v-else class="comment-avatar comment-avatar-fallback">♪</div>
+            <div class="comment-main">
+              <div class="comment-meta">{{ item.user }} · {{ item.time }}</div>
+              <div class="comment-text">{{ item.content }}</div>
+              <div class="comment-foot">
+                <span class="comment-like">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 20.3 4.6 13a4.7 4.7 0 0 1 6.6-6.7l.8.8.8-.8A4.7 4.7 0 1 1 19.4 13z" />
+                  </svg>
+                  {{ item.likes }}
+                </span>
+                <button v-if="item.replyCount" class="reply-toggle" @click="toggleReplies(item)">
+                  {{ repliesMap[item.id]?.open ? '收起回复' : `展开 ${item.replyCount} 条回复` }}
+                </button>
+              </div>
+              <div v-if="repliesMap[item.id]?.open" class="reply-list">
+                <div v-if="repliesMap[item.id].loading" class="reply-loading">加载中…</div>
+                <div
+                  v-for="(reply, i) in repliesMap[item.id].list"
+                  :key="reply.id || i"
+                  class="reply-item"
+                >
+                  <span class="reply-user">{{ reply.user }}：</span>{{ reply.content }}
+                  <span class="reply-like">♥ {{ reply.likes }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <button
+            v-if="comments.length && comments.length < commentTotal"
+            class="load-more"
+            :disabled="commentLoading"
+            @click="loadComments(true)"
+          >
+            {{ commentLoading ? '加载中…' : '加载更多' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div v-else class="page full">
+    <div class="back-bar">
+      <button class="icon-btn" aria-label="返回" @click="back">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="m15 5-7 7 7 7" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <h2>正在播放</h2>
+    </div>
+    <div class="empty">还没有播放中的歌曲</div>
+  </div>
+</template>
+
+<style scoped>
+.player {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: calc(14px + env(safe-area-inset-top)) 22px calc(16px + env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+
+.player-bg {
+  position: absolute;
+  inset: -40px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(60px);
+  opacity: 0.4;
+  transform: scale(1.15);
+}
+
+.player-mask {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(12, 13, 18, 0.35), rgba(12, 13, 18, 0.92) 62%, #0c0d12);
+}
+
+.player-top,
+.art-wrap,
+.song-title,
+.song-sub,
+.lyrics,
+.progress-wrap,
+.controls,
+.bottom-row {
+  position: relative;
+  z-index: 1;
+}
+
+.player-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.player-top-title {
+  color: var(--text-2);
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.top-spacer {
+  width: 38px;
+  flex: none;
+}
+
+.art-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 26px;
+}
+
+.art {
+  width: min(62vw, 280px);
+  height: min(62vw, 280px);
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--card-2);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  animation: spin 26s linear infinite;
+}
+
+.art.paused {
+  animation-play-state: paused;
+}
+
+.art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.art-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-3);
+  font-size: 46px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.song-title {
+  margin-top: 26px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.song-sub {
+  margin-top: 6px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lyrics {
+  flex: 1;
+  min-height: 0;
+  margin-top: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: center;
+  scrollbar-width: none;
+  mask-image: linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent);
+}
+
+.lyrics::-webkit-scrollbar {
+  display: none;
+}
+
+.lyric-line {
+  margin: 0;
+  padding: 7px 0;
+  color: var(--text-3);
+  font-size: 14px;
+  line-height: 1.5;
+  transition: color 0.2s, transform 0.2s;
+}
+
+.lyric-line.active {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  transform: scale(1.02);
+}
+
+.lyric-empty {
+  margin-top: 30px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.progress-wrap {
+  margin-top: 14px;
+}
+
+.progress {
+  width: 100%;
+  height: 4px;
+  margin: 0;
+  appearance: none;
+  border-radius: 2px;
+  outline: none;
+  background: linear-gradient(
+    to right,
+    var(--primary) var(--p, 0%),
+    rgba(255, 255, 255, 0.16) var(--p, 0%)
+  );
+}
+
+.progress::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.4);
+}
+
+.progress::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.time-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 34px;
+  margin-top: 20px;
+}
+
+.ctrl {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+
+.ctrl:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.play-btn {
+  width: 66px;
+  height: 66px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #12141b;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.play-btn:active {
+  transform: scale(0.95);
+}
+
+.bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+
+.bottom-row button {
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+
+.bottom-row button:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.bottom-row svg {
+  width: 20px;
+  height: 20px;
+}
+
+.comment-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.comment-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 520px;
+  max-height: 72dvh;
+  background: var(--bg-soft);
+  border-radius: 20px 20px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  font-size: 15px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet-head button {
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.sheet-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 16px 16px;
+}
+
+.comment-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.comment-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  background: var(--card-2);
+}
+
+.comment-avatar-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.comment-main {
+  min-width: 0;
+}
+
+.comment-meta {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.comment-text {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.comment-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.comment-like {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.comment-like svg {
+  width: 12px;
+  height: 12px;
+}
+
+.reply-toggle {
+  color: #7fb0ff;
+  font-size: 11px;
+}
+
+.reply-list {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.reply-loading {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.reply-item {
+  padding: 4px 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.reply-user {
+  color: #7fb0ff;
+}
+
+.reply-like {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.load-more {
+  display: block;
+  width: 100%;
+  height: 38px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 12px;
+}
+</style>

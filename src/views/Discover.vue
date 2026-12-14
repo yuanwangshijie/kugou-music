@@ -1,0 +1,381 @@
+<script setup>
+import { onActivated, onDeactivated, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+
+defineOptions({ name: 'Discover' })
+import { api, ensureDevice, setQuality, settings } from '../api'
+import AiRecommend from '../components/AiRecommend.vue'
+import SongItem from '../components/SongItem.vue'
+import { playList } from '../play'
+import { showToast } from '../toast'
+
+const router = useRouter()
+const discover = ref([])
+const newSongs = ref([])
+const ranks = ref([])
+const playlists = ref([])
+const loading = ref(true)
+const batchLoading = ref(false)
+const keyword = ref('')
+const qualityOpen = ref(false)
+const qualityOptions = [
+  { value: 128, label: '标准', desc: '128kbps' },
+  { value: 320, label: '高品', desc: '320kbps' },
+  { value: 'flac', label: '无损', desc: 'FLAC' },
+]
+let listScroll = 0
+
+function chooseQuality(item) {
+  setQuality(item.value)
+  showToast(`已切换为${item.label}音质`)
+}
+
+onDeactivated(() => {
+  listScroll = document.querySelector('.shell')?.scrollTop || 0
+})
+
+onActivated(() => {
+  const shell = document.querySelector('.shell')
+  if (shell) shell.scrollTop = listScroll
+})
+
+function goSearch() {
+  const value = keyword.value.trim()
+  if (!value) return
+  router.push({ path: '/search', query: { keywords: value } })
+}
+
+async function loadDiscover() {
+  batchLoading.value = true
+  try {
+    discover.value = await api.homeDiscover(4)
+  } catch (error) {
+    showToast(error.message)
+  } finally {
+    batchLoading.value = false
+  }
+}
+
+function openList(type, item) {
+  router.push({ path: '/list', query: { type, id: item.id, title: item.title } })
+}
+
+onMounted(async () => {
+  await ensureDevice()
+  try {
+    const [songs, rankList, playlistList] = await Promise.all([
+      api.newSongs(10),
+      api.ranks(),
+      api.topPlaylists(8),
+    ])
+    newSongs.value = songs
+    ranks.value = rankList.slice(0, 6)
+    playlists.value = playlistList.slice(0, 6)
+  } catch (error) {
+    showToast(error.message)
+  } finally {
+    loading.value = false
+  }
+  loadDiscover()
+})
+</script>
+
+<template>
+  <div class="page">
+    <header class="page-header">
+      <div>
+        <h1>发现</h1>
+        <p>根据你的口味推荐</p>
+      </div>
+      <button class="quality-btn" aria-label="音质设置" @click="qualityOpen = true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M4 10v4M8 7v10M12 5v14M16 8v8M20 10v4" stroke-linecap="round" />
+        </svg>
+      </button>
+    </header>
+
+    <form class="search-entry" @submit.prevent="goSearch">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m16.5 16.5 4 4" stroke-linecap="round" />
+      </svg>
+      <input v-model="keyword" type="search" enterkeyhint="search" placeholder="搜索歌曲、歌手" />
+      <button type="submit">搜索</button>
+    </form>
+
+    <AiRecommend />
+
+    <template v-if="discover.length">
+      <section class="discover-grid">
+        <div v-for="(song, i) in discover" :key="song.hash + i" class="grid-card" @click="playList(discover, i)">
+          <img v-if="song.cover" class="grid-cover" :src="song.cover" alt="" />
+          <div v-else class="grid-cover grid-cover-fallback">♪</div>
+          <div class="grid-name">{{ song.name }}</div>
+          <div class="grid-singer">{{ song.singer }}</div>
+        </div>
+      </section>
+
+      <button class="refresh" :disabled="batchLoading" @click="loadDiscover">
+        {{ batchLoading ? '正在换一批…' : '换一批' }}
+      </button>
+    </template>
+
+    <section v-if="newSongs.length" class="section">
+      <div class="section-head">
+        <h2>新歌速递</h2>
+        <button @click="playList(newSongs)">播放全部</button>
+      </div>
+      <SongItem
+        v-for="(song, i) in newSongs"
+        :key="song.hash + i"
+        :song="song"
+        :index="i"
+        @play="playList(newSongs, i)"
+      />
+    </section>
+
+    <section v-if="ranks.length" class="section">
+      <div class="section-head">
+        <h2>排行榜</h2>
+      </div>
+      <div class="hscroll">
+        <div v-for="rank in ranks" :key="rank.id" class="cover-card" @click="openList('rank', rank)">
+          <img v-if="rank.cover" class="cover" :src="rank.cover" alt="" loading="lazy" />
+          <div v-else class="cover-fallback">榜</div>
+          <div class="title">{{ rank.title }}</div>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="playlists.length" class="section">
+      <div class="section-head">
+        <h2>推荐歌单</h2>
+      </div>
+      <div class="hscroll">
+        <div v-for="item in playlists" :key="item.id" class="cover-card" @click="openList('playlist', item)">
+          <img v-if="item.cover" class="cover" :src="item.cover" alt="" loading="lazy" />
+          <div v-else class="cover-fallback">歌</div>
+          <div class="title">{{ item.title }}</div>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="loading" class="loading">正在加载…</div>
+
+    <div v-if="qualityOpen" class="quality-mask" @click.self="qualityOpen = false">
+      <div class="quality-sheet">
+        <div class="sheet-head">
+          <span>音质设置</span>
+          <button @click="qualityOpen = false">关闭</button>
+        </div>
+        <button
+          v-for="item in qualityOptions"
+          :key="item.value"
+          class="quality-option"
+          :class="{ active: settings.quality === item.value }"
+          @click="chooseQuality(item)"
+        >
+          <span class="quality-name">{{ item.label }}</span>
+          <span class="quality-desc">{{ item.desc }}</span>
+          <span v-if="settings.quality === item.value" class="quality-check">✓</span>
+        </button>
+        <p class="quality-tip">切换后下一首生效；高品和无损需要账号权益，失败时会提示</p>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.quality-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--text-2);
+  flex: none;
+}
+
+.quality-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.quality-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.quality-sheet {
+  width: 100%;
+  max-width: 520px;
+  padding: 0 16px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  background: var(--bg-soft);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 0;
+  font-size: 15px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet-head button {
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.quality-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+}
+
+.quality-option.active {
+  color: #7fb0ff;
+}
+
+.quality-name {
+  font-size: 14px;
+}
+
+.quality-desc {
+  flex: 1;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.quality-check {
+  font-size: 14px;
+}
+
+.quality-tip {
+  margin: 14px 0 0;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.search-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  margin-bottom: 14px;
+  padding: 0 6px 0 14px;
+  border-radius: 999px;
+  background: var(--card);
+}
+
+.search-entry svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+  flex: none;
+}
+
+.search-entry input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.search-entry input::placeholder {
+  color: var(--text-3);
+}
+
+.search-entry button {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 12px;
+  flex: none;
+}
+
+.discover-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.grid-card {
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.grid-card:active {
+  background: var(--card-2);
+}
+
+.grid-cover {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--card-2);
+}
+
+.grid-cover-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  font-size: 28px;
+}
+
+.grid-name {
+  margin-top: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid-singer {
+  margin-top: 3px;
+  color: var(--text-3);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.refresh {
+  display: block;
+  width: 100%;
+  height: 40px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.refresh:active {
+  background: var(--card-2);
+}
+</style>
