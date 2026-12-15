@@ -151,9 +151,13 @@ const https = require('node:https')
 const MEDIA_PORT = Number(process.env.MEDIA_PORT || 3001)
 
 function isAllowedHost(url) {
+  const host = url.hostname
   return (
     (url.protocol === 'https:' || url.protocol === 'http:') &&
-    (url.hostname === 'kugou.com' || url.hostname.endsWith('.kugou.com'))
+    (host === 'kugou.com' ||
+      host.endsWith('.kugou.com') ||
+      host === 'kgimg.com' ||
+      host.endsWith('.kgimg.com'))
   )
 }
 
