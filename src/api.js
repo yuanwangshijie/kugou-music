@@ -185,23 +185,36 @@ async function fetchSongUrl(song, quality) {
       _t: Date.now(),
     },
   })
-  return json.url?.[0] || json.data?.url?.[0] || json.backupUrl?.[0] || ''
+  return {
+    url: json.url?.[0] || json.data?.url?.[0] || json.backupUrl?.[0] || '',
+    status: json.status,
+    suffix: `${json.trans_param?.songname_suffix || ''}`,
+  }
+}
+
+function playDeniedMessage(info) {
+  if (!auth.token) return '请先登录后再播放该歌曲'
+  if (info.status === 3) {
+    if (info.suffix.includes('片段')) return '该歌曲仅提供片段试听，需要酷狗会员或数字专辑'
+    return '该歌曲需要酷狗会员或数字专辑才能播放'
+  }
+  return '该歌曲暂无播放权限'
 }
 
 let fallbackNotified = false
 
 async function songUrl(song) {
   const quality = settings.quality
-  let url = await fetchSongUrl(song, quality)
-  if (!url && quality !== 128) {
-    url = await fetchSongUrl(song, 128)
-    if (url && !fallbackNotified) {
+  let result = await fetchSongUrl(song, quality)
+  if (!result.url && quality !== 128) {
+    result = await fetchSongUrl(song, 128)
+    if (result.url && !fallbackNotified) {
       fallbackNotified = true
       showToast('当前音质不可用，已回退为标准音质')
     }
   }
-  if (!url) throw new Error('该歌曲需要登录或 VIP')
-  return url
+  if (!result.url) throw new Error(playDeniedMessage(result))
+  return result.url
 }
 
 async function lyric(song) {
