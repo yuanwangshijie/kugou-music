@@ -181,6 +181,8 @@ async function fetchSongUrl(song, quality) {
       album_id: song.albumId || 0,
       album_audio_id: song.audioId || 0,
       quality,
+      // /song/url 是 GET，服务端缓存不区分登录态，不加时间戳会命中登录前的空结果
+      _t: Date.now(),
     },
   })
   return json.url?.[0] || json.data?.url?.[0] || json.backupUrl?.[0] || ''
