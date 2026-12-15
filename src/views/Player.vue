@@ -267,7 +267,7 @@ async function toggleReplies(comment) {
   >
     <div
       class="player-bg"
-      :style="{ backgroundImage: player.current.cover ? `url(${player.current.cover})` : 'none' }"
+      :style="{ backgroundImage: player.current.cover ? `url(${fixImg(player.current.cover)})` : 'none' }"
     ></div>
     <div class="player-mask"></div>
 
