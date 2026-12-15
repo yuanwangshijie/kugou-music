@@ -4,7 +4,19 @@ import { useRouter } from 'vue-router'
 import { api, auth, setQuality, settings } from '../api'
 import { isLiked, toggleLike } from '../likes'
 import { cacheSong, isCached, isCaching } from '../offline'
-import { next, player, prev, seek, toggle, toggleMode } from '../play'
+import {
+  cycleRate,
+  next,
+  player,
+  playAt,
+  prev,
+  removeFromQueue,
+  seek,
+  setSleep,
+  sleep,
+  toggle,
+  toggleMode,
+} from '../play'
 import { showToast } from '../toast'
 import { fixImg, fmtDuration } from '../utils'
 
@@ -123,6 +135,12 @@ const qualityShort = computed(() =>
 )
 const commentText = ref('')
 const commentSending = ref(false)
+const queueOpen = ref(false)
+const sleepOpen = ref(false)
+const sleepLeft = computed(() => {
+  if (!sleep.until) return 0
+  return Math.max(1, Math.round((sleep.until - sleep.now) / 60000))
+})
 
 function cycleQuality() {
   const order = [128, 320, 'flac']
@@ -323,7 +341,11 @@ async function toggleReplies(comment) {
         </svg>
       </button>
       <span class="player-top-title">正在播放</span>
-      <span class="top-spacer"></span>
+      <button class="icon-btn" aria-label="播放队列" @click="queueOpen = true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round" />
+        </svg>
+      </button>
     </header>
     <div class="drag-handle" aria-hidden="true"></div>
 
@@ -443,6 +465,15 @@ async function toggleReplies(comment) {
         <button :aria-label="`音质：${qualityShort}`" @click="cycleQuality">
           <span class="quality-short">{{ qualityShort }}</span>
         </button>
+        <button :aria-label="`播放速度 ${player.rate}x`" @click="cycleRate">
+          <span class="quality-short">{{ player.rate }}x</span>
+        </button>
+        <button :class="{ active: sleepLeft > 0 }" aria-label="睡眠定时器" @click="sleepOpen = true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M12 7.5V12l3 2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
       </div>
     </div>
 
@@ -510,6 +541,56 @@ async function toggleReplies(comment) {
         </div>
       </div>
     </div>
+    </transition>
+
+    <transition name="sheet" :duration="240">
+      <div v-if="queueOpen" class="comment-mask" @click.self="queueOpen = false">
+        <div class="comment-sheet">
+          <div class="sheet-head">
+            <span>播放队列 {{ player.queue.length }}</span>
+            <button @click="queueOpen = false">关闭</button>
+          </div>
+          <div class="sheet-body">
+            <div
+              v-for="(item, i) in player.queue"
+              :key="item.hash + i"
+              class="queue-item"
+              :class="{ active: i === player.index }"
+              @click="playAt(i); queueOpen = false"
+            >
+              <span class="queue-index">{{ i === player.index && player.playing ? '♪' : i + 1 }}</span>
+              <span class="queue-name">{{ item.name }}<small> · {{ item.singer }}</small></span>
+              <button class="queue-del" aria-label="从队列移除" @click.stop="removeFromQueue(i)">×</button>
+            </div>
+            <div v-if="!player.queue.length" class="empty">队列为空</div>
+          </div>
+        </div>
+      </div>
+    </transition>
+
+    <transition name="sheet" :duration="240">
+      <div v-if="sleepOpen" class="comment-mask" @click.self="sleepOpen = false">
+        <div class="comment-sheet">
+          <div class="sheet-head">
+            <span>睡眠定时器</span>
+            <button @click="sleepOpen = false">关闭</button>
+          </div>
+          <div class="sheet-body">
+            <p v-if="sleepLeft" class="sleep-left">剩余约 {{ sleepLeft }} 分钟</p>
+            <button
+              v-for="m in [15, 30, 60, 90]"
+              :key="m"
+              class="sleep-option"
+              @click="setSleep(m); sleepOpen = false"
+            >
+              {{ m }} 分钟后停止
+            </button>
+            <button v-if="sleepLeft" class="sleep-option" @click="setSleep(0); sleepOpen = false">
+              关闭定时
+            </button>
+          </div>
+        </div>
+      </div>
     </transition>
   </div>
 
@@ -919,6 +1000,72 @@ html[data-theme='light'] .art {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: -0.3px;
+}
+
+.bottom-actions button.active {
+  color: var(--primary);
+}
+
+.queue-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.queue-item.active {
+  color: var(--text);
+}
+
+.queue-index {
+  width: 20px;
+  flex: none;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.queue-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.queue-name small {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.queue-del {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--text-3);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.sleep-left {
+  margin: 4px 0 8px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.sleep-option {
+  display: block;
+  width: 100%;
+  padding: 14px 0;
+  text-align: center;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: 14px;
 }
 
 .comment-input-row {

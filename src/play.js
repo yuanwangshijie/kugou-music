@@ -16,12 +16,14 @@ export const player = reactive({
   lyric: [],
   lyricIndex: -1,
   mode: 'list',
+  rate: Number(localStorage.getItem('kg_rate')) || 1,
   get current() {
     return this.queue[this.index] || null
   },
 })
 
 let seq = 0
+let autoSkipCount = 0
 let resumeTime = 0
 let lastSave = 0
 
@@ -73,6 +75,7 @@ function syncLyric() {
 
 audio.addEventListener('play', () => {
   player.playing = true
+  audio.playbackRate = player.rate
   if (isMediaSessionSupported()) navigator.mediaSession.playbackState = 'playing'
 })
 audio.addEventListener('pause', () => {
@@ -244,6 +247,8 @@ async function load(index, autoplay = true) {
     const playUrl =
       !offline && url.startsWith('http://') ? `/media/?url=${encodeURIComponent(url)}` : url
     audio.src = playUrl
+    audio.playbackRate = player.rate
+    autoSkipCount = 0
     updateMediaSession(song)
     if (!offline && url) cacheSong(song, { url, silent: true }).catch(() => {})
     if (resumeTime > 0) {
@@ -270,7 +275,16 @@ async function load(index, autoplay = true) {
       player.playing = false
       const offline =
         error.offline || (typeof navigator !== 'undefined' && navigator.onLine === false)
-      showToast(offline ? '离线模式无法播放该歌曲，请联网后缓存' : error.message || '播放失败')
+      if (offline) {
+        showToast('离线模式无法播放该歌曲，请联网后缓存')
+      } else if (player.queue.length > 1 && autoSkipCount < Math.min(player.queue.length, 5)) {
+        autoSkipCount += 1
+        showToast(`${error.message || '播放失败'}，已自动切到下一首`)
+        next()
+      } else {
+        autoSkipCount = 0
+        showToast(error.message || '播放失败')
+      }
     }
   } finally {
     if (token === seq) player.loading = false
@@ -317,6 +331,79 @@ export function prev() {
       : (player.index - 1 + player.queue.length) % player.queue.length
   )
 }
+
+export function playAt(index) {
+  if (index < 0 || index >= player.queue.length) return
+  load(index)
+}
+
+export function removeFromQueue(index) {
+  if (index < 0 || index >= player.queue.length) return
+  const wasCurrent = index === player.index
+  const wasPlaying = player.playing
+  player.queue.splice(index, 1)
+  if (!player.queue.length) {
+    seq += 1
+    player.index = -1
+    player.playing = false
+    player.currentTime = 0
+    player.duration = 0
+    player.lyric = []
+    player.lyricIndex = -1
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+    saveState()
+    return
+  }
+  if (index < player.index) player.index -= 1
+  else if (wasCurrent) {
+    if (player.index >= player.queue.length) player.index = player.queue.length - 1
+    load(player.index, wasPlaying)
+  }
+  saveState()
+}
+
+const RATES = [1, 1.25, 1.5, 2, 0.75]
+
+export function cycleRate() {
+  player.rate = RATES[(RATES.indexOf(player.rate) + 1) % RATES.length] || 1
+  audio.playbackRate = player.rate
+  localStorage.setItem('kg_rate', String(player.rate))
+  showToast(`播放速度 ${player.rate}x`)
+}
+
+const SLEEP_KEY = 'kg_sleep_until'
+export const sleep = reactive({
+  until: Number(localStorage.getItem(SLEEP_KEY)) || 0,
+  now: Date.now(),
+})
+
+function checkSleep() {
+  sleep.now = Date.now()
+  if (!sleep.until) return
+  if (sleep.now >= sleep.until) {
+    sleep.until = 0
+    localStorage.removeItem(SLEEP_KEY)
+    audio.pause()
+    showToast('睡眠定时器已停止播放')
+  }
+}
+
+export function setSleep(minutes) {
+  if (!minutes) {
+    sleep.until = 0
+    localStorage.removeItem(SLEEP_KEY)
+    showToast('已关闭睡眠定时器')
+    return
+  }
+  sleep.until = Date.now() + minutes * 60000
+  localStorage.setItem(SLEEP_KEY, String(sleep.until))
+  showToast(`将在 ${minutes} 分钟后停止播放`)
+}
+
+setInterval(checkSleep, 1000)
+checkSleep()
 
 export function seek(seconds) {
   if (!Number.isFinite(seconds)) return
