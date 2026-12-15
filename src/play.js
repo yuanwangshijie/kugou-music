@@ -76,6 +76,7 @@ function syncLyric() {
 audio.addEventListener('play', () => {
   player.playing = true
   audio.playbackRate = player.rate
+  if (!player.lyric.length && player.current) loadLyric(player.current, seq)
   if (isMediaSessionSupported()) navigator.mediaSession.playbackState = 'playing'
 })
 audio.addEventListener('pause', () => {
@@ -225,24 +226,26 @@ async function load(index, autoplay = true) {
   const song = player.current
   const token = ++seq
   player.loading = true
-  player.lyric = []
-  player.lyricIndex = -1
-  player.currentTime = 0
-  player.duration = (song.duration || 0) / 1000
 
   try {
     let url = ''
+    let offlineLyric = null
     const offline = await getOffline(song.hash)
     if (offline) {
       url = offline.url
-      player.lyric = offline.lyric
-      syncLyric()
+      offlineLyric = offline.lyric
     } else {
       await ensureDevice()
       url = await api.songUrl(song)
     }
     if (token !== seq) return
     if (!url) throw new Error('该歌曲暂无播放地址')
+    // 真正切歌时才清空歌词和进度，避免加载中/失败时把当前歌词清空
+    player.lyric = offlineLyric || []
+    player.lyricIndex = -1
+    player.currentTime = 0
+    player.duration = (song.duration || 0) / 1000
+    if (offlineLyric) syncLyric()
     // HTTPS 页面不能直接播放 http 音频，统一走同源 /media 代理
     const playUrl =
       !offline && url.startsWith('http://') ? `/media/?url=${encodeURIComponent(url)}` : url
