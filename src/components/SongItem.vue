@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { cacheSong, isCached, isCaching } from '../offline'
 import { isLiked, toggleLike } from '../likes'
 import { player } from '../play'
-import { fmtDuration } from '../utils'
+import { fixImg, fmtDuration } from '../utils'
 
 const props = defineProps({
   song: { type: Object, required: true },
@@ -21,7 +21,7 @@ const caching = computed(() => isCaching(props.song.hash))
 <template>
   <div class="song" :class="{ active }" :data-index="index" @click="$emit('play')">
     <span v-if="index >= 0" class="song-index">{{ active && player.playing ? '♪' : index + 1 }}</span>
-    <img v-if="song.cover" class="song-cover" :src="song.cover" alt="" loading="lazy" />
+    <img v-if="song.cover" class="song-cover" :src="fixImg(song.cover)" alt="" loading="lazy" />
     <div v-else class="song-cover song-cover-fallback">♪</div>
     <div class="song-info">
       <div class="song-name">{{ song.name }}</div>

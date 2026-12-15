@@ -284,7 +284,7 @@ async function toggleReplies(comment) {
 
     <div class="art-wrap">
       <div class="art" :class="{ paused: !player.playing }">
-        <img v-if="player.current.cover" :src="player.current.cover" alt="" />
+        <img v-if="player.current.cover" :src="fixImg(player.current.cover)" alt="" />
         <div v-else class="art-fallback">♪</div>
       </div>
     </div>

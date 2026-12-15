@@ -1,6 +1,7 @@
 <script setup>
 import { useRoute, useRouter } from 'vue-router'
 import { player } from '../play'
+import { fixImg } from '../utils'
 
 const route = useRoute()
 const router = useRouter()
@@ -36,7 +37,7 @@ function openPlayer() {
     <button class="tab-center" aria-label="正在播放" @click="openPlayer">
       <img
         v-if="player.current?.cover"
-        :src="player.current.cover"
+        :src="fixImg(player.current.cover)"
         :class="{ spin: player.playing }"
         alt=""
       />
