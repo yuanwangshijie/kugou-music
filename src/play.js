@@ -337,23 +337,45 @@ export function playAt(index) {
   load(index)
 }
 
+function stopPlayback() {
+  seq += 1
+  player.index = -1
+  player.playing = false
+  player.currentTime = 0
+  player.duration = 0
+  player.lyric = []
+  player.lyricIndex = -1
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
+  saveState()
+}
+
+export function clearQueue() {
+  player.queue = []
+  stopPlayback()
+}
+
+export function moveInQueue(from, to) {
+  if (from === to || from < 0 || to < 0 || from >= player.queue.length || to >= player.queue.length)
+    return
+  const current = player.current
+  const [item] = player.queue.splice(from, 1)
+  player.queue.splice(to, 0, item)
+  if (current) {
+    const index = player.queue.indexOf(current)
+    if (index >= 0) player.index = index
+  }
+  saveState()
+}
+
 export function removeFromQueue(index) {
   if (index < 0 || index >= player.queue.length) return
   const wasCurrent = index === player.index
   const wasPlaying = player.playing
   player.queue.splice(index, 1)
   if (!player.queue.length) {
-    seq += 1
-    player.index = -1
-    player.playing = false
-    player.currentTime = 0
-    player.duration = 0
-    player.lyric = []
-    player.lyricIndex = -1
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load()
-    saveState()
+    stopPlayback()
     return
   }
   if (index < player.index) player.index -= 1

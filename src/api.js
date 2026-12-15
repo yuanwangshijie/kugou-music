@@ -330,6 +330,16 @@ export const api = {
       songs: (j.data?.lists || []).map(toSong).filter((s) => s.hash),
     })),
 
+  hotSearch: () =>
+    request('/search/hot', { params: { _t: Date.now() } }).then((j) =>
+      (j.data?.list?.[0]?.keywords || []).map((item) => item.keyword).filter(Boolean).slice(0, 10)
+    ),
+
+  searchSuggest: (keywords) =>
+    request('/search/suggest', { params: { keywords, _t: Date.now() } }).then((j) =>
+      (j.data?.[0]?.RecordDatas || []).map((item) => item.HintInfo).filter(Boolean).slice(0, 8)
+    ),
+
   songUrl,
   lyric,
 

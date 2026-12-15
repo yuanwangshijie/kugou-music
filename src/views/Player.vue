@@ -5,7 +5,9 @@ import { api, auth, setQuality, settings } from '../api'
 import { isLiked, toggleLike } from '../likes'
 import { cacheSong, isCached, isCaching } from '../offline'
 import {
+  clearQueue,
   cycleRate,
+  moveInQueue,
   next,
   player,
   playAt,
@@ -137,6 +139,30 @@ const commentText = ref('')
 const commentSending = ref(false)
 const queueOpen = ref(false)
 const sleepOpen = ref(false)
+const dragIndex = ref(-1)
+let queueDrag = null
+
+function startQueueDrag(index, event) {
+  const row = event.currentTarget.closest('.queue-item')
+  queueDrag = { index, startY: event.touches[0].clientY, height: row?.offsetHeight || 44 }
+  dragIndex.value = index
+}
+
+function endQueueDrag(event) {
+  if (!queueDrag) return
+  const delta = event.changedTouches[0].clientY - queueDrag.startY
+  const offset = Math.round(delta / queueDrag.height)
+  const from = queueDrag.index
+  const to = Math.max(0, Math.min(player.queue.length - 1, from + offset))
+  queueDrag = null
+  dragIndex.value = -1
+  if (to !== from) moveInQueue(from, to)
+}
+
+function cancelQueueDrag() {
+  queueDrag = null
+  dragIndex.value = -1
+}
 const sleepLeft = computed(() => {
   if (!sleep.until) return 0
   return Math.max(1, Math.round((sleep.until - sleep.now) / 60000))
@@ -555,14 +581,24 @@ async function toggleReplies(comment) {
               v-for="(item, i) in player.queue"
               :key="item.hash + i"
               class="queue-item"
-              :class="{ active: i === player.index }"
+              :class="{ active: i === player.index, dragging: dragIndex === i }"
               @click="playAt(i); queueOpen = false"
             >
+              <span
+                class="queue-drag"
+                aria-hidden="true"
+                @touchstart.passive="startQueueDrag(i, $event)"
+                @touchend="endQueueDrag"
+                @touchcancel="cancelQueueDrag"
+              >⋮⋮</span>
               <span class="queue-index">{{ i === player.index && player.playing ? '♪' : i + 1 }}</span>
               <span class="queue-name">{{ item.name }}<small> · {{ item.singer }}</small></span>
               <button class="queue-del" aria-label="从队列移除" @click.stop="removeFromQueue(i)">×</button>
             </div>
             <div v-if="!player.queue.length" class="empty">队列为空</div>
+            <button v-if="player.queue.length" class="queue-clear" @click="clearQueue(); queueOpen = false">
+              清空队列
+            </button>
           </div>
         </div>
       </div>
@@ -1018,6 +1054,30 @@ html[data-theme='light'] .art {
 
 .queue-item.active {
   color: var(--text);
+}
+
+.queue-item.dragging {
+  opacity: 0.55;
+}
+
+.queue-drag {
+  width: 22px;
+  flex: none;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 14px;
+  letter-spacing: -2px;
+  touch-action: none;
+}
+
+.queue-clear {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px 0;
+  text-align: center;
+  color: #ff7a7a;
+  font-size: 13px;
 }
 
 .queue-index {

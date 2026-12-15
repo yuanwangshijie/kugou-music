@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import SongItem from '../components/SongItem.vue'
@@ -16,6 +16,10 @@ const total = ref(0)
 const loading = ref(false)
 const searched = ref(false)
 const history = ref([])
+const hot = ref([])
+const suggestions = ref([])
+let suggestTimer = null
+let suggestSeq = 0
 
 onMounted(() => {
   try {
@@ -23,12 +27,43 @@ onMounted(() => {
   } catch {
     history.value = []
   }
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    api
+      .hotSearch()
+      .then((list) => (hot.value = list))
+      .catch(() => {})
+  }
   const initial = String(route.query.keywords || '').trim()
   if (initial) {
     keyword.value = initial
     doSearch()
   }
 })
+
+onBeforeUnmount(() => clearTimeout(suggestTimer))
+
+watch(keyword, (value) => {
+  clearTimeout(suggestTimer)
+  const kw = value.trim()
+  if (!kw) {
+    suggestions.value = []
+    return
+  }
+  suggestTimer = setTimeout(async () => {
+    const seq = ++suggestSeq
+    try {
+      const list = await api.searchSuggest(kw)
+      if (seq === suggestSeq) suggestions.value = list
+    } catch {
+      if (seq === suggestSeq) suggestions.value = []
+    }
+  }, 250)
+})
+
+function clearHistory() {
+  history.value = []
+  localStorage.removeItem('kg_search_history')
+}
 
 async function doSearch(reset = true) {
   const value = keyword.value.trim()
@@ -38,6 +73,7 @@ async function doSearch(reset = true) {
     songs.value = []
     total.value = 0
     searched.value = true
+    suggestions.value = []
   }
   loading.value = true
   try {
@@ -87,10 +123,32 @@ function useKeyword(value) {
       <button type="submit">搜索</button>
     </form>
 
+    <section v-if="suggestions.length" class="section">
+      <div class="suggestion-list">
+        <button v-for="item in suggestions" :key="item" class="suggestion-item" @click="useKeyword(item)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m16.5 16.5 4 4" stroke-linecap="round" />
+          </svg>
+          <span>{{ item }}</span>
+        </button>
+      </div>
+    </section>
+
     <section v-if="!searched && history.length" class="section">
-      <div class="section-head"><h2>搜索历史</h2></div>
+      <div class="section-head">
+        <h2>搜索历史</h2>
+        <button class="clear-history" @click="clearHistory">清空</button>
+      </div>
       <div class="chip-row">
         <button v-for="item in history" :key="item" class="chip" @click="useKeyword(item)">{{ item }}</button>
+      </div>
+    </section>
+
+    <section v-if="!searched && hot.length" class="section">
+      <div class="section-head"><h2>热门搜索</h2></div>
+      <div class="chip-row">
+        <button v-for="item in hot" :key="item" class="chip" @click="useKeyword(item)">{{ item }}</button>
       </div>
     </section>
 
@@ -117,6 +175,40 @@ function useKeyword(value) {
 </template>
 
 <style scoped>
+.clear-history {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.suggestion-list {
+  padding: 2px 14px;
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.suggestion-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 14px;
+  text-align: left;
+}
+
+.suggestion-item:last-child {
+  border-bottom: 0;
+}
+
+.suggestion-item svg {
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+  flex: none;
+}
+
 .search-bar {
   display: flex;
   align-items: center;
