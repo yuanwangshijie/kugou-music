@@ -171,22 +171,66 @@ function toggleCache() {
   cacheSong(player.current)
 }
 
-watch(
-  () => player.lyricIndex,
-  async (index) => {
-    if (index < 0 || !lyricBox.value) return
-    await nextTick()
-    const box = lyricBox.value
-    const el = box.querySelector('.active')
-    if (!el) return
-    const boxRect = box.getBoundingClientRect()
-    const elRect = el.getBoundingClientRect()
-    box.scrollTo({
-      top: box.scrollTop + elRect.top - boxRect.top - box.clientHeight / 2 + elRect.height / 2,
-      behavior: 'smooth',
-    })
+async function scrollActiveLyric() {
+  if (player.lyricIndex < 0 || !lyricBox.value) return
+  await nextTick()
+  const box = lyricBox.value
+  const el = box.querySelector('.active')
+  if (!el) return
+  const boxRect = box.getBoundingClientRect()
+  const elRect = el.getBoundingClientRect()
+  box.scrollTo({
+    top: box.scrollTop + elRect.top - boxRect.top - box.clientHeight / 2 + elRect.height / 2,
+    behavior: 'smooth',
+  })
+}
+
+watch(() => player.lyricIndex, scrollActiveLyric)
+
+const fullLyric = ref(false)
+let lyricTouch = null
+let lyricSuppressUntil = 0
+
+function setFullLyric(value) {
+  fullLyric.value = value
+  nextTick(scrollActiveLyric)
+}
+
+function onLyricTouchStart(event) {
+  if (event.touches.length !== 1) return
+  const touch = event.touches[0]
+  lyricTouch = { x: touch.clientX, y: touch.clientY }
+}
+
+function onLyricTouchEnd(event) {
+  if (!lyricTouch) return
+  const touch = event.changedTouches[0]
+  const dx = touch.clientX - lyricTouch.x
+  const dy = touch.clientY - lyricTouch.y
+  lyricTouch = null
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.2) return
+  if (dx < 0 && !fullLyric.value) {
+    lyricSuppressUntil = Date.now() + 350
+    setFullLyric(true)
+  } else if (dx > 0 && fullLyric.value) {
+    lyricSuppressUntil = Date.now() + 350
+    setFullLyric(false)
   }
-)
+}
+
+function onLyricBlankClick() {
+  if (Date.now() < lyricSuppressUntil) return
+  setFullLyric(!fullLyric.value)
+}
+
+function onLyricLineClick(line) {
+  if (Date.now() < lyricSuppressUntil) return
+  if (fullLyric.value) {
+    setFullLyric(false)
+    return
+  }
+  seek(line.time)
+}
 
 function onSeek(event) {
   seek(Number(event.target.value))
@@ -260,6 +304,7 @@ async function toggleReplies(comment) {
     v-if="player.current"
     ref="playerEl"
     class="player"
+    :class="{ 'lyric-full': fullLyric }"
     @touchstart="onTouchStart"
     @touchmove="onTouchMove"
     @touchend="onTouchEnd"
@@ -292,18 +337,26 @@ async function toggleReplies(comment) {
     <div class="song-title">{{ player.current.name }}</div>
     <div class="song-sub">{{ player.current.singer }}<template v-if="player.current.album"> · {{ player.current.album }}</template></div>
 
-    <div ref="lyricBox" class="lyrics">
+    <div
+      ref="lyricBox"
+      class="lyrics"
+      @click.self="onLyricBlankClick"
+      @touchstart.passive="onLyricTouchStart"
+      @touchend="onLyricTouchEnd"
+    >
       <p v-if="!player.lyric.length" class="lyric-empty">暂无歌词</p>
       <p
         v-for="(line, i) in player.lyric"
         :key="i"
         class="lyric-line"
         :class="{ active: i === player.lyricIndex }"
-        @click="seek(line.time)"
+        @click="onLyricLineClick(line)"
       >
         {{ line.text }}
       </p>
     </div>
+
+    <p v-if="fullLyric" class="lyric-full-hint">点击任意处或右滑返回</p>
 
     <div class="progress-wrap">
       <input
@@ -676,6 +729,51 @@ html[data-theme='light'] .art {
 
 .lyrics::-webkit-scrollbar {
   display: none;
+}
+
+.player.lyric-full {
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+.player.lyric-full .player-top,
+.player.lyric-full .drag-handle,
+.player.lyric-full .art-wrap,
+.player.lyric-full .song-title,
+.player.lyric-full .song-sub,
+.player.lyric-full .progress-wrap,
+.player.lyric-full .controls,
+.player.lyric-full .bottom-actions {
+  display: none;
+}
+
+.player.lyric-full .lyrics {
+  margin-top: calc(16px + env(safe-area-inset-top));
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+.player.lyric-full .lyric-line {
+  padding: 9px 0;
+  font-size: 18px;
+}
+
+.player.lyric-full .lyric-line.active {
+  font-size: 21px;
+  transform: none;
+}
+
+.player.lyric-full .lyric-empty {
+  font-size: 15px;
+}
+
+.lyric-full-hint {
+  position: relative;
+  z-index: 1;
+  margin: 6px 0 0;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 11px;
+  pointer-events: none;
 }
 
 .lyric-line {
