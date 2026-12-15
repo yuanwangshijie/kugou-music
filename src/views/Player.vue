@@ -376,7 +376,13 @@ async function toggleReplies(comment) {
     <div class="drag-handle" aria-hidden="true"></div>
 
     <div class="art-wrap">
-      <div class="art" :class="{ paused: !player.playing }">
+      <div
+        class="art"
+        :class="{ paused: !player.playing }"
+        role="button"
+        aria-label="全屏歌词"
+        @click="setFullLyric(true)"
+      >
         <img v-if="player.current.cover" :src="fixImg(player.current.cover)" alt="" />
         <div v-else class="art-fallback">♪</div>
       </div>
