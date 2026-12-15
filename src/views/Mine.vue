@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { api, auth, dailyStatus, ensureDevice, logout, markDaily } from '../api'
 import { installApp, installState } from '../pwa'
 import { initOffline, offlineState, removeOffline } from '../offline'
-import { fmtSize } from '../utils'
+import { fixImg, fmtSize } from '../utils'
 
 defineOptions({ name: 'Mine' })
 import SongItem from '../components/SongItem.vue'
@@ -287,7 +287,7 @@ async function install() {
     </header>
 
     <div v-if="user" class="profile">
-      <img v-if="user.pic" class="avatar" :src="user.pic" alt="" />
+      <img v-if="user.pic" class="avatar" :src="fixImg(user.pic, 120)" alt="" />
       <div v-else class="avatar avatar-fallback">♪</div>
       <div class="profile-info">
         <div class="nickname">{{ user.nickname || user.nick_name || '酷狗用户' }}</div>
@@ -400,7 +400,7 @@ async function install() {
       </div>
       <div v-for="item in offlineState.items" :key="item.hash" class="offline-item">
         <button class="offline-main" @click="playOffline(item)">
-          <img v-if="item.song.cover" class="offline-cover" :src="item.song.cover" alt="" />
+          <img v-if="item.song.cover" class="offline-cover" :src="fixImg(item.song.cover)" alt="" />
           <div v-else class="offline-cover offline-cover-fallback">♪</div>
           <div class="offline-info">
             <div class="offline-name">{{ item.song.name }}</div>

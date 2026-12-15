@@ -6,7 +6,7 @@ import { isLiked, toggleLike } from '../likes'
 import { cacheSong, isCached, isCaching } from '../offline'
 import { next, player, prev, seek, toggle, toggleMode } from '../play'
 import { showToast } from '../toast'
-import { fmtDuration } from '../utils'
+import { fixImg, fmtDuration } from '../utils'
 
 const router = useRouter()
 const lyricBox = ref(null)
@@ -404,7 +404,7 @@ async function toggleReplies(comment) {
           <div v-if="commentLoading && !comments.length" class="loading">加载中…</div>
           <div v-else-if="!comments.length" class="empty">暂无评论</div>
           <div v-for="item in comments" :key="item.id" class="comment-item">
-            <img v-if="item.pic" class="comment-avatar" :src="item.pic" alt="" />
+            <img v-if="item.pic" class="comment-avatar" :src="fixImg(item.pic, 60)" alt="" />
             <div v-else class="comment-avatar comment-avatar-fallback">♪</div>
             <div class="comment-main">
               <div class="comment-meta">{{ item.user }} · {{ item.time }}</div>

@@ -1,5 +1,8 @@
 export function fixImg(url, size = 240) {
-  return url ? String(url).replace('{size}', size) : ''
+  if (!url) return ''
+  const src = String(url).replace('{size}', size)
+  // 酷狗图片是 http，App WebView 会拦明文/混合内容，走同源代理
+  return src.startsWith('http://') ? `/media/?url=${encodeURIComponent(src)}` : src
 }
 
 export function fmtSize(bytes) {
