@@ -388,8 +388,10 @@ async function toggleReplies(comment) {
       </div>
     </div>
 
-    <div class="song-title">{{ player.current.name }}</div>
-    <div class="song-sub">{{ player.current.singer }}<template v-if="player.current.album"> · {{ player.current.album }}</template></div>
+    <div class="song-title" @click="setFullLyric(true)">{{ player.current.name }}</div>
+    <div class="song-sub" @click="setFullLyric(true)">
+      {{ player.current.singer }}<template v-if="player.current.album"> · {{ player.current.album }}</template>
+    </div>
 
     <div
       ref="lyricBox"
