@@ -204,6 +204,7 @@ function playDeniedMessage(info) {
 let fallbackNotified = false
 
 async function songUrl(song) {
+  if (!auth.token) throw new Error('请先登录')
   const quality = settings.quality
   let result = await fetchSongUrl(song, quality)
   if (!result.url && quality !== 128) {

@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { api, ensureDevice } from './api'
+import { api, auth, ensureDevice } from './api'
 import { cacheSong, getOffline } from './offline'
 import { showToast } from './toast'
 
@@ -222,6 +222,13 @@ async function loadLyric(song, token) {
 
 async function load(index, autoplay = true) {
   if (index < 0 || index >= player.queue.length) return
+  if (!auth.token) {
+    const cached = await getOffline(player.queue[index]?.hash).catch(() => null)
+    if (!cached) {
+      showToast('请先登录后再播放该歌曲')
+      return
+    }
+  }
   player.index = index
   const song = player.current
   const token = ++seq
@@ -280,7 +287,7 @@ async function load(index, autoplay = true) {
         error.offline || (typeof navigator !== 'undefined' && navigator.onLine === false)
       if (offline) {
         showToast('离线模式无法播放该歌曲，请联网后缓存')
-      } else if (player.queue.length > 1 && autoSkipCount < Math.min(player.queue.length, 5)) {
+      } else if (auth.token && player.queue.length > 1 && autoSkipCount < Math.min(player.queue.length, 5)) {
         autoSkipCount += 1
         showToast(`${error.message || '播放失败'}，已自动切到下一首`)
         next()
@@ -294,10 +301,19 @@ async function load(index, autoplay = true) {
   }
 }
 
-export function playList(songs, index = 0) {
+export async function playList(songs, index = 0) {
   if (!songs?.length) return
-  player.queue = songs.map((s) => ({ ...s }))
-  load(Math.min(Math.max(index, 0), songs.length - 1))
+  const list = songs.map((s) => ({ ...s }))
+  const target = Math.min(Math.max(index, 0), list.length - 1)
+  if (!auth.token) {
+    const cached = await getOffline(list[target]?.hash).catch(() => null)
+    if (!cached) {
+      showToast('请先登录后再播放该歌曲')
+      return
+    }
+  }
+  player.queue = list
+  load(target)
 }
 
 export function playSong(song) {
