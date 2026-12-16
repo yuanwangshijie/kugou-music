@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { api, auth, ensureDevice } from './api'
 import { cacheSong, getOffline } from './offline'
 import { showToast } from './toast'
+import { fixImg } from './utils'
 
 const audio = new Audio()
 audio.preload = 'auto'
@@ -28,6 +29,7 @@ let resumeTime = 0
 let lastSave = 0
 
 const STATE_KEY = 'kg_player'
+const TIME_KEY = 'kg_player_time'
 
 function saveState() {
   const song = player.current
@@ -40,8 +42,20 @@ function saveState() {
         queue: player.queue,
         index: player.index,
         mode: player.mode,
-        time: audio.currentTime || player.currentTime || 0,
       })
+    )
+  } catch {
+    // 存储失败不影响播放
+  }
+}
+
+function saveProgress() {
+  const song = player.current
+  if (!song?.hash) return
+  try {
+    localStorage.setItem(
+      TIME_KEY,
+      JSON.stringify({ hash: song.hash, time: audio.currentTime || player.currentTime || 0 })
     )
   } catch {
     // 存储失败不影响播放
@@ -53,10 +67,19 @@ function restoreState() {
     const saved = JSON.parse(localStorage.getItem(STATE_KEY) || 'null')
     if (!saved?.song?.hash || !Array.isArray(saved.queue) || !saved.queue.length) return
     player.queue = saved.queue
-    player.index = Number.isInteger(saved.index) ? saved.index : 0
+    const rawIndex = Number.isInteger(saved.index) ? saved.index : 0
+    player.index = Math.min(Math.max(rawIndex, 0), saved.queue.length - 1)
     player.mode = MODES.includes(saved.mode) ? saved.mode : 'list'
-    player.currentTime = Number(saved.time) || 0
-    player.duration = (saved.song.duration || 0) / 1000
+    const song = player.current || saved.song
+    let savedTime = Number(saved.time) || 0
+    try {
+      const progress = JSON.parse(localStorage.getItem(TIME_KEY) || 'null')
+      if (progress?.hash === song.hash) savedTime = Number(progress.time) || 0
+    } catch {
+      // 进度损坏时忽略
+    }
+    player.currentTime = savedTime
+    player.duration = (song.duration || 0) / 1000
     resumeTime = player.currentTime
   } catch {
     // 恢复失败时从空状态开始
@@ -66,9 +89,17 @@ function restoreState() {
 function syncLyric() {
   const lines = player.lyric
   let index = -1
-  for (let i = 0; i < lines.length; i += 1) {
-    if (lines[i].time <= audio.currentTime + 0.2) index = i
-    else break
+  const current = audio.currentTime + 0.2
+  let lo = 0
+  let hi = lines.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (lines[mid].time <= current) {
+      index = mid
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
   }
   player.lyricIndex = index
 }
@@ -88,7 +119,7 @@ audio.addEventListener('timeupdate', () => {
   syncLyric()
   if (Date.now() - lastSave > 2000) {
     lastSave = Date.now()
-    saveState()
+    saveProgress()
   }
   if (Date.now() - lastPositionUpdate > 1000) {
     lastPositionUpdate = Date.now()
@@ -122,9 +153,9 @@ function bindAction(action, handler) {
   }
 }
 
-function mediaArtworkUrl(url) {
+function mediaArtworkUrl(url, size) {
   if (!url) return ''
-  const proxied = url.startsWith('http://') ? `/media/?url=${encodeURIComponent(url)}` : url
+  const proxied = fixImg(url, size)
   try {
     return new URL(proxied, window.location.href).toString()
   } catch {
@@ -144,10 +175,10 @@ function updateMediaSession(song) {
   if (!isMediaSessionSupported() || typeof MediaMetadata === 'undefined') return
   const artwork = []
   if (song?.cover) {
-    artwork.push({ src: mediaArtworkUrl(song.cover), sizes: '240x240', type: 'image/jpeg' })
+    artwork.push({ src: mediaArtworkUrl(song.cover, 240), sizes: '240x240', type: 'image/jpeg' })
     const big = song.cover.replace('/240/', '/512/')
     if (big !== song.cover) {
-      artwork.push({ src: mediaArtworkUrl(big), sizes: '512x512', type: 'image/jpeg' })
+      artwork.push({ src: mediaArtworkUrl(big, 512), sizes: '512x512', type: 'image/jpeg' })
     }
   }
   navigator.mediaSession.metadata = new MediaMetadata({
@@ -166,7 +197,7 @@ function updatePositionState() {
     navigator.mediaSession.setPositionState({
       duration,
       position: Math.min(Math.max(audio.currentTime || 0, 0), duration),
-      playbackRate: 1,
+      playbackRate: player.rate || 1,
     })
   } catch {
     // 位置状态更新失败不影响播放
@@ -222,8 +253,10 @@ async function loadLyric(song, token) {
 
 async function load(index, autoplay = true) {
   if (index < 0 || index >= player.queue.length) return
+  const token = ++seq
   if (!auth.token) {
     const cached = await getOffline(player.queue[index]?.hash).catch(() => null)
+    if (token !== seq) return
     if (!cached) {
       showToast('请先登录后再播放该歌曲')
       return
@@ -231,7 +264,6 @@ async function load(index, autoplay = true) {
   }
   player.index = index
   const song = player.current
-  const token = ++seq
   player.loading = true
 
   try {
@@ -260,7 +292,9 @@ async function load(index, autoplay = true) {
     audio.playbackRate = player.rate
     autoSkipCount = 0
     updateMediaSession(song)
-    if (!offline && url) cacheSong(song, { url, silent: true }).catch(() => {})
+    if (!offline && url && !navigator.connection?.saveData) {
+      cacheSong(song, { url, silent: true }).catch(() => {})
+    }
     if (resumeTime > 0) {
       const target = resumeTime
       resumeTime = 0
@@ -280,6 +314,7 @@ async function load(index, autoplay = true) {
     addHistory(song)
     if (!player.lyric.length) loadLyric(song, token)
     saveState()
+    saveProgress()
   } catch (error) {
     if (token === seq) {
       player.playing = false
@@ -367,7 +402,12 @@ function stopPlayback() {
   audio.pause()
   audio.removeAttribute('src')
   audio.load()
-  saveState()
+  try {
+    localStorage.removeItem(STATE_KEY)
+    localStorage.removeItem(TIME_KEY)
+  } catch {
+    // 忽略存储异常
+  }
 }
 
 export function clearQueue() {
@@ -450,7 +490,7 @@ export function seek(seconds) {
   if (!Number.isFinite(seconds)) return
   audio.currentTime = seconds
   player.currentTime = seconds
-  saveState()
+  saveProgress()
 }
 
 const MODES = ['list', 'single', 'shuffle']

@@ -10,7 +10,13 @@ export const auth = reactive({
   t1: localStorage.getItem('kg_t1') || '',
 })
 
-function loadQuality() {
+export const QUALITIES = [
+  { value: 128, label: '标准', desc: '128kbps' },
+  { value: 320, label: '高品', desc: '320kbps' },
+  { value: 'flac', label: '无损', desc: 'FLAC' },
+]
+
+export function loadQuality() {
   const saved = localStorage.getItem('kg_quality')
   if (saved === 'flac') return 'flac'
   const value = Number(saved)
@@ -24,6 +30,15 @@ export const settings = reactive({
 export function setQuality(value) {
   settings.quality = value
   localStorage.setItem('kg_quality', String(value))
+}
+
+export function persistAuth(data) {
+  auth.token = data.token
+  auth.userid = String(data.userid)
+  if (data.t1) auth.t1 = data.t1
+  localStorage.setItem('kg_token', auth.token)
+  localStorage.setItem('kg_userid', auth.userid)
+  if (data.t1) localStorage.setItem('kg_t1', auth.t1)
 }
 
 let dfid = localStorage.getItem('kg_dfid') || ''
@@ -90,22 +105,31 @@ async function request(path, { method = 'GET', params, body } = {}) {
   const finalParams = method === 'POST' ? { ...params, _t: Date.now() } : params
 
   let res
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15000)
   try {
     res = await fetch(BASE + path + query(finalParams), {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
     })
-  } catch {
+  } catch (err) {
+    clearTimeout(timer)
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false
     const error = new Error(
-      offline ? '当前无网络，已进入离线模式' : '无法连接 API 服务，请确认已启动 npm run api'
+      offline
+        ? '当前无网络，已进入离线模式'
+        : err?.name === 'AbortError'
+          ? '请求超时，请稍后重试'
+          : '无法连接 API 服务，请确认已启动 npm run api'
     )
     error.offline = offline
     throw error
   }
 
   const json = await res.json().catch(() => null)
+  clearTimeout(timer)
   if (!json) throw new Error(`服务异常 (${res.status})`)
   const code = Number(json.error_code)
   if (code === 20028) throw new Error(ERROR_TEXT[20028])
@@ -239,14 +263,7 @@ export const api = {
   async qrCheck(key) {
     const json = await request('/login/qr/check', { params: { key } })
     const data = json.data || {}
-    if (data.status === 4 && data.token && data.userid) {
-      auth.token = data.token
-      auth.userid = String(data.userid)
-      if (data.t1) auth.t1 = data.t1
-      localStorage.setItem('kg_token', auth.token)
-      localStorage.setItem('kg_userid', auth.userid)
-      if (data.t1) localStorage.setItem('kg_t1', auth.t1)
-    }
+    if (data.status === 4 && data.token && data.userid) persistAuth(data)
     return data.status
   },
 
@@ -256,12 +273,7 @@ export const api = {
     const json = await request('/login/cellphone', { method: 'POST', body: { mobile, code } })
     const data = json.data || {}
     if (!data.token || !data.userid) throw new Error('登录失败，请检查验证码')
-    auth.token = data.token
-    auth.userid = String(data.userid)
-    if (data.t1) auth.t1 = data.t1
-    localStorage.setItem('kg_token', auth.token)
-    localStorage.setItem('kg_userid', auth.userid)
-    if (data.t1) localStorage.setItem('kg_t1', auth.t1)
+    persistAuth(data)
     return data
   },
 

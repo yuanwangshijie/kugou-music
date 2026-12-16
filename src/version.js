@@ -1,6 +1,7 @@
 const CURRENT_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : ''
 
 let reloading = false
+let checking = false
 
 function forceReload(version) {
   if (reloading) return
@@ -15,7 +16,8 @@ function forceReload(version) {
 }
 
 async function checkVersion() {
-  if (reloading || !CURRENT_VERSION) return
+  if (reloading || checking || !CURRENT_VERSION) return
+  checking = true
   try {
     const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' })
     if (!res.ok) return
@@ -27,12 +29,16 @@ async function checkVersion() {
     }
   } catch {
     // 离线或请求失败时跳过
+  } finally {
+    checking = false
   }
 }
 
 export function initVersionCheck() {
   if (!import.meta.env.PROD || !CURRENT_VERSION) return
-  setInterval(checkVersion, 60 * 1000)
+  setInterval(() => {
+    if (!document.hidden) checkVersion()
+  }, 60 * 1000)
   setTimeout(checkVersion, 5000)
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) checkVersion()

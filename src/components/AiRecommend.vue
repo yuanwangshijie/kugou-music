@@ -13,6 +13,7 @@ const songs = ref([])
 const page = ref(1)
 const loading = ref(false)
 const isEnd = ref(false)
+let loadSeq = 0
 
 const canMore = computed(() => songs.value.length > 0 && !isEnd.value)
 
@@ -20,27 +21,28 @@ function merge(list) {
   return [...new Map(list.map((song) => [song.hash, song])).values()]
 }
 
-async function load(reset = true) {
-  if (loading.value) return
+async function load(reset = true, pageNo = 1) {
+  const seq = ++loadSeq
   loading.value = true
   const before = songs.value.length
   try {
     let result
     if (current.value.tagid === null) {
-      result = await api.aiFreeRecommend(page.value, 10)
+      result = await api.aiFreeRecommend(pageNo, 10)
     } else if (current.value.tagid > 0) {
       result = await api.aiFreeSceneSongs(current.value.tagid)
     } else {
       result = await api.aiFreeRadioSongs(current.value.tagid === -1 ? 'normal' : 'small')
     }
-
+    if (seq !== loadSeq) return
+    page.value = pageNo
     songs.value = reset ? result.songs : merge([...songs.value, ...result.songs])
     isEnd.value =
       result.isEnd === true || result.songs.length === 0 || (!reset && songs.value.length === before)
   } catch (error) {
-    if (!error.offline) showToast(error.message)
+    if (seq === loadSeq && !error.offline) showToast(error.message)
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -53,8 +55,8 @@ async function selectScene(scene) {
 }
 
 function loadMore() {
-  if (current.value.tagid === null) page.value += 1
-  load(false)
+  if (loading.value) return
+  load(false, current.value.tagid === null ? page.value + 1 : page.value)
 }
 
 function play(index) {
@@ -111,7 +113,7 @@ onMounted(() => {
 
     <SongItem
       v-for="(song, i) in songs"
-      :key="song.hash + i"
+      :key="song.hash"
       :song="song"
       :index="i"
       @play="play(i)"

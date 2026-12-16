@@ -3,11 +3,12 @@ import { onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 defineOptions({ name: 'Discover' })
-import { api, ensureDevice, setQuality, settings } from '../api'
+import { api, ensureDevice, QUALITIES, setQuality, settings } from '../api'
 import AiRecommend from '../components/AiRecommend.vue'
 import SongItem from '../components/SongItem.vue'
 import { playList } from '../play'
 import { showToast } from '../toast'
+import { fixImg } from '../utils'
 
 const router = useRouter()
 const discover = ref([])
@@ -19,11 +20,7 @@ const batchLoading = ref(false)
 const keyword = ref('')
 const qualityOpen = ref(false)
 const offline = ref(typeof navigator !== 'undefined' && navigator.onLine === false)
-const qualityOptions = [
-  { value: 128, label: '标准', desc: '128kbps' },
-  { value: 320, label: '高品', desc: '320kbps' },
-  { value: 'flac', label: '无损', desc: 'FLAC' },
-]
+const qualityOptions = QUALITIES
 let listScroll = 0
 
 function chooseQuality(item) {
@@ -131,8 +128,8 @@ onMounted(async () => {
 
     <template v-if="discover.length">
       <section class="discover-grid">
-        <div v-for="(song, i) in discover" :key="song.hash + i" class="grid-card" @click="playList(discover, i)">
-          <img v-if="song.cover" class="grid-cover" :src="song.cover" alt="" />
+        <div v-for="(song, i) in discover" :key="song.hash" class="grid-card" @click="playList(discover, i)">
+          <img v-if="song.cover" class="grid-cover" :src="fixImg(song.cover)" alt="" />
           <div v-else class="grid-cover grid-cover-fallback">♪</div>
           <div class="grid-name">{{ song.name }}</div>
           <div class="grid-singer">{{ song.singer }}</div>
@@ -151,7 +148,7 @@ onMounted(async () => {
       </div>
       <SongItem
         v-for="(song, i) in newSongs"
-        :key="song.hash + i"
+        :key="song.hash"
         :song="song"
         :index="i"
         @play="playList(newSongs, i)"

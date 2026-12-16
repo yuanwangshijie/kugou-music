@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { api, auth, dailyStatus, ensureDevice, logout, markDaily } from '../api'
 import { installApp, installState } from '../pwa'
 import { initOffline, offlineState, removeOffline } from '../offline'
+import { getMyPlaylists } from '../likes'
 import { fixImg, fmtSize } from '../utils'
 
 defineOptions({ name: 'Mine' })
@@ -71,7 +72,7 @@ watch(
 
 async function loadMyPlaylists() {
   try {
-    const result = await api.myPlaylists()
+    const result = await getMyPlaylists()
     likedPlaylist.value = result.liked
     myPlaylists.value = result.playlists
   } catch {
@@ -89,7 +90,8 @@ async function startLogin() {
     qr.value = { key, img }
     qrStatus.value = ''
     stopPolling()
-    timer = setInterval(async () => {
+    const poll = async () => {
+      if (!qr.value || qr.value.key !== key) return
       try {
         const status = await api.qrCheck(key)
         if (status === 2) {
@@ -97,23 +99,26 @@ async function startLogin() {
         } else if (status === 4) {
           stopPolling()
           qr.value = null
-          await loadUser()
           showToast('登录成功')
+          return
         } else if (status === 0) {
           qrStatus.value = '二维码已过期，请刷新'
           stopPolling()
+          return
         }
       } catch {
         // 轮询失败时等待下一次
       }
-    }, 2000)
+      if (qr.value) timer = setTimeout(poll, 2000)
+    }
+    timer = setTimeout(poll, 2000)
   } catch (error) {
     showToast(error.message)
   }
 }
 
 function stopPolling() {
-  clearInterval(timer)
+  clearTimeout(timer)
   timer = null
 }
 
@@ -154,7 +159,6 @@ async function mobileLogin() {
   try {
     await api.cellphoneLogin(phone, code.value.trim())
     code.value = ''
-    await loadUser()
     showToast('登录成功')
   } catch (error) {
     showToast(error.message)
@@ -423,7 +427,7 @@ async function install() {
       <div v-if="!history.length" class="empty">还没有播放记录</div>
       <SongItem
         v-for="(song, i) in history"
-        :key="song.hash + i"
+        :key="song.hash"
         :song="song"
         :index="i"
         @play="playHistory(i)"

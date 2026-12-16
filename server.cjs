@@ -78,7 +78,6 @@ require.cache[commentSendPath].exports = async (params, useAxios) => {
       ver: 6,
       clienttoken: token,
       token,
-      kugouid: userid,
       userid,
       appid,
       clientver,
@@ -149,10 +148,14 @@ const http = require('node:http')
 const https = require('node:https')
 
 const MEDIA_PORT = Number(process.env.MEDIA_PORT || 3001)
+const MEDIA_HOST = process.env.MEDIA_HOST || '127.0.0.1'
+const UPSTREAM_TIMEOUT = 15000
 
 function isAllowedHost(url) {
   const host = url.hostname
+  const portOk = !url.port || url.port === '80' || url.port === '443'
   return (
+    portOk &&
     (url.protocol === 'https:' || url.protocol === 'http:') &&
     (host === 'kugou.com' ||
       host.endsWith('.kugou.com') ||
@@ -164,7 +167,7 @@ function isAllowedHost(url) {
 function requestMedia(url, headers, depth = 0) {
   return new Promise((resolve, reject) => {
     const client = url.protocol === 'https:' ? https : http
-    const req = client.get(url, { headers }, (res) => {
+    const req = client.get(url, { headers, timeout: UPSTREAM_TIMEOUT }, (res) => {
       const location = res.headers.location
       if (location && [301, 302, 303, 307, 308].includes(res.statusCode) && depth < 3) {
         res.resume()
@@ -184,14 +187,13 @@ function requestMedia(url, headers, depth = 0) {
       }
       resolve({ res, req })
     })
+    req.on('timeout', () => req.destroy(new Error('upstream timeout')))
     req.on('error', reject)
   })
 }
 
 http
   .createServer((req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS')
     if (req.method === 'OPTIONS') {
       res.statusCode = 204
       res.end()
@@ -237,18 +239,22 @@ http
             ? { 'Content-Range': upstreamRes.headers['content-range'] }
             : {}),
         })
+        upstreamRes.on('error', () => res.destroy())
+        upstreamReq.on('error', () => res.destroy())
         upstreamRes.pipe(res)
-        req.on('close', () => upstreamReq.destroy())
+        res.on('close', () => upstreamReq.destroy())
       })
       .catch((error) => {
         if (!res.headersSent) {
           res.statusCode = 502
           res.end(error.message || 'proxy error')
+        } else {
+          res.destroy()
         }
       })
   })
-  .listen(MEDIA_PORT, '0.0.0.0', () => {
-    console.log(`[media] proxy running on http://127.0.0.1:${MEDIA_PORT}`)
+  .listen(MEDIA_PORT, MEDIA_HOST, () => {
+    console.log(`[media] proxy running on http://${MEDIA_HOST}:${MEDIA_PORT}`)
   })
 
 // 以概念版(lite)模式启动 KuGouMusicApi

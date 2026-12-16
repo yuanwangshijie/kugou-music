@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import SongItem from '../components/SongItem.vue'
@@ -13,7 +13,8 @@ const songs = ref([])
 const loading = ref(true)
 const title = computed(() => String(route.query.title || '歌单'))
 
-onMounted(async () => {
+async function loadSongs() {
+  loading.value = true
   try {
     songs.value =
       route.query.type === 'rank'
@@ -24,7 +25,19 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(loadSongs)
+
+watch(
+  () => [route.query.type, route.query.id],
+  (next, prev) => {
+    if (next[0] !== prev[0] || next[1] !== prev[1]) {
+      songs.value = []
+      loadSongs()
+    }
+  }
+)
 </script>
 
 <template>
@@ -54,7 +67,7 @@ onMounted(async () => {
 
     <SongItem
       v-for="(song, i) in songs"
-      :key="song.hash + i"
+      :key="song.hash"
       :song="song"
       :index="i"
       @play="playList(songs, i)"

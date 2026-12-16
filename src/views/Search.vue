@@ -20,6 +20,7 @@ const hot = ref([])
 const suggestions = ref([])
 let suggestTimer = null
 let suggestSeq = 0
+let searchSeq = 0
 
 onMounted(() => {
   try {
@@ -65,9 +66,10 @@ function clearHistory() {
   localStorage.removeItem('kg_search_history')
 }
 
-async function doSearch(reset = true) {
+async function doSearch(reset = true, pageNo = 1) {
   const value = keyword.value.trim()
-  if (!value || loading.value) return
+  if (!value) return
+  const seq = ++searchSeq
   if (reset) {
     page.value = 1
     songs.value = []
@@ -77,30 +79,42 @@ async function doSearch(reset = true) {
   }
   loading.value = true
   try {
-    const result = await api.search(value, page.value)
-    songs.value = reset ? result.songs : songs.value.concat(result.songs)
+    const result = await api.search(value, pageNo)
+    if (seq !== searchSeq) return
+    page.value = pageNo
+    songs.value = pageNo === 1 ? result.songs : songs.value.concat(result.songs)
     total.value = result.total
-    if (reset) {
+    if (pageNo === 1) {
       history.value = [value, ...history.value.filter((item) => item !== value)].slice(0, 8)
       localStorage.setItem('kg_search_history', JSON.stringify(history.value))
     }
   } catch (error) {
-    if (!error.offline) showToast(error.message)
+    if (seq === searchSeq && !error.offline) showToast(error.message)
   } finally {
-    loading.value = false
+    if (seq === searchSeq) loading.value = false
   }
 }
 
 function loadMore() {
   if (songs.value.length >= total.value || loading.value) return
-  page.value += 1
-  doSearch(false)
+  doSearch(false, page.value + 1)
 }
 
 function useKeyword(value) {
   keyword.value = value
   doSearch()
 }
+
+watch(
+  () => route.query.keywords,
+  (value) => {
+    const kw = String(value || '').trim()
+    if (kw && kw !== keyword.value) {
+      keyword.value = kw
+      doSearch()
+    }
+  }
+)
 </script>
 
 <template>
@@ -157,7 +171,7 @@ function useKeyword(value) {
         <h2>搜索结果</h2>
         <span v-if="total" class="total">共 {{ total }} 首</span>
       </div>
-      <SongItem v-for="(song, i) in songs" :key="song.hash + i" :song="song" :index="i" @play="playList(songs, i)" />
+      <SongItem v-for="(song, i) in songs" :key="song.hash" :song="song" :index="i" @play="playList(songs, i)" />
       <div v-if="!loading && !songs.length" class="empty">没有找到相关歌曲</div>
       <div v-if="loading" class="loading">正在搜索…</div>
       <button v-if="songs.length" class="load-more" :disabled="!!offlineState.batch" @click="cacheList(songs)">

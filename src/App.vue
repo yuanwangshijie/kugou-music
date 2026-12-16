@@ -12,6 +12,7 @@ const shellRef = ref(null)
 const scrollHint = ref('')
 const scrollHintType = ref('top')
 let hintTimer = null
+let scrollRaf = 0
 let edge = null
 let shellEl = null
 
@@ -31,12 +32,16 @@ function showScrollHint(type) {
 }
 
 function handleScroll() {
-  if (!shellEl) return
-  const top = shellEl.scrollTop <= 0
-  const bottom = shellEl.scrollTop + shellEl.clientHeight >= shellEl.scrollHeight - 2
-  const next = top ? 'top' : bottom ? 'bottom' : null
-  if (next && next !== edge) showScrollHint(next)
-  edge = next
+  if (!shellEl || scrollRaf) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    if (!shellEl) return
+    const top = shellEl.scrollTop <= 0
+    const bottom = shellEl.scrollTop + shellEl.clientHeight >= shellEl.scrollHeight - 2
+    const next = top ? 'top' : bottom ? 'bottom' : null
+    if (next && next !== edge) showScrollHint(next)
+    edge = next
+  })
 }
 
 onMounted(() => {
@@ -49,6 +54,9 @@ onMounted(() => {
 onUnmounted(() => {
   shellEl?.removeEventListener('scroll', handleScroll)
   clearTimeout(hintTimer)
+  cancelAnimationFrame(scrollRaf)
+  scrollRaf = 0
+  shellEl = null
 })
 watch(
   () => auth.token,

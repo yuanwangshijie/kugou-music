@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, auth, setQuality, settings } from '../api'
+import { api, auth, QUALITIES, setQuality, settings } from '../api'
 import { isLiked, toggleLike } from '../likes'
 import { cacheSong, isCached, isCaching } from '../offline'
 import {
@@ -28,6 +28,7 @@ const playerEl = ref(null)
 let dragStart = null
 let dragging = false
 let dragDelta = 0
+let dragTimer = null
 
 function onTouchStart(event) {
   if (event.touches.length !== 1) return
@@ -72,17 +73,18 @@ function settleDrag(close) {
   const el = playerEl.value
   if (!el) return
   el.style.transition = 'transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), border-radius 0.2s ease'
+  clearTimeout(dragTimer)
   if (close) {
     el.style.transform = 'translateY(100%)'
     el.style.borderRadius = '22px 22px 0 0'
-    setTimeout(() => {
+    dragTimer = setTimeout(() => {
       if (window.history.length > 1) router.back()
       else router.push('/')
     }, 200)
   } else {
     el.style.transform = 'translateY(0)'
     el.style.borderRadius = '0'
-    setTimeout(() => {
+    dragTimer = setTimeout(() => {
       if (el && !dragging) el.style.transition = ''
     }, 220)
   }
@@ -119,6 +121,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.body.style.overflow = ''
+  clearTimeout(dragTimer)
 })
 
 const progress = computed(() =>
@@ -169,11 +172,10 @@ const sleepLeft = computed(() => {
 })
 
 function cycleQuality() {
-  const order = [128, 320, 'flac']
-  const labels = { 128: '标准', 320: '高品', flac: '无损' }
-  const next = order[(order.indexOf(settings.quality) + 1) % order.length]
-  setQuality(next)
-  showToast(`已切换为${labels[next]}音质（下一首生效）`)
+  const index = QUALITIES.findIndex((item) => item.value === settings.quality)
+  const item = QUALITIES[(index + 1) % QUALITIES.length]
+  setQuality(item.value)
+  showToast(`已切换为${item.label}音质（下一首生效）`)
 }
 
 async function submitComment() {
@@ -289,12 +291,17 @@ const comments = ref([])
 const commentPage = ref(1)
 const commentLoading = ref(false)
 const commentTotal = ref(0)
+const repliesMap = ref({})
+let commentSeq = 0
 
 async function openComments() {
   commentsOpen.value = true
   comments.value = []
   commentPage.value = 1
   commentTotal.value = 0
+  repliesMap.value = {}
+  commentSeq += 1
+  commentLoading.value = false
   await loadComments()
 }
 
@@ -302,20 +309,22 @@ async function loadComments(more = false) {
   if (commentLoading.value) return
   const song = player.current
   if (!song) return
-  if (more) commentPage.value += 1
+  const targetHash = song.hash
+  const targetPage = more ? commentPage.value + 1 : 1
+  const seq = ++commentSeq
   commentLoading.value = true
   try {
-    const result = await api.musicComments(song, commentPage.value)
-    comments.value = more ? [...comments.value, ...result.comments] : result.comments
+    const result = await api.musicComments(song, targetPage)
+    if (seq !== commentSeq || player.current?.hash !== targetHash) return
+    commentPage.value = targetPage
+    comments.value = targetPage > 1 ? [...comments.value, ...result.comments] : result.comments
     commentTotal.value = result.total
   } catch (error) {
-    showToast(error.message)
+    if (seq === commentSeq) showToast(error.message)
   } finally {
-    commentLoading.value = false
+    if (seq === commentSeq) commentLoading.value = false
   }
 }
-
-const repliesMap = ref({})
 
 async function toggleReplies(comment) {
   const state = repliesMap.value[comment.id]
@@ -323,12 +332,16 @@ async function toggleReplies(comment) {
     repliesMap.value = { ...repliesMap.value, [comment.id]: { ...state, open: !state.open } }
     return
   }
+  const targetHash = player.current?.hash
+  const song = player.current
+  if (!song) return
   repliesMap.value = {
     ...repliesMap.value,
     [comment.id]: { loading: true, loaded: false, open: true, list: [] },
   }
   try {
-    const result = await api.commentReplies(player.current, comment.id)
+    const result = await api.commentReplies(song, comment.id)
+    if (player.current?.hash !== targetHash) return
     repliesMap.value = {
       ...repliesMap.value,
       [comment.id]: { loading: false, loaded: true, open: true, list: result.replies },

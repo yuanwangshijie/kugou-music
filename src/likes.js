@@ -3,36 +3,52 @@ import { api, auth } from './api'
 import { showToast } from './toast'
 
 export const likeState = reactive({
-  hashes: [],
+  hashes: new Set(),
   fileids: {},
   listid: '',
-  loaded: false,
 })
+
+let loadPromise = null
+let playlistsPromise = null
+const toggling = new Set()
+
+export function getMyPlaylists() {
+  if (!playlistsPromise) {
+    playlistsPromise = api.myPlaylists().finally(() => {
+      playlistsPromise = null
+    })
+  }
+  return playlistsPromise
+}
 
 export async function loadLikes() {
   if (!auth.token || !auth.userid) {
-    likeState.hashes = []
+    likeState.hashes = new Set()
     likeState.fileids = {}
     likeState.listid = ''
-    likeState.loaded = false
     return
   }
-  try {
-    const result = await api.myPlaylists()
-    const liked = result.liked
-    if (!liked) return
-    likeState.listid = liked.listid || ''
-    const songs = await api.playlistSongs(liked.id, 200)
-    likeState.hashes = songs.map((song) => song.hash)
-    likeState.fileids = Object.fromEntries(songs.map((song) => [song.hash, song.fileid || 0]))
-    likeState.loaded = true
-  } catch {
-    // 离线或请求失败时保留现有状态
-  }
+  if (loadPromise) return loadPromise
+  loadPromise = (async () => {
+    try {
+      const result = await getMyPlaylists()
+      const liked = result.liked
+      if (!liked) return
+      likeState.listid = liked.listid || ''
+      const songs = await api.playlistSongs(liked.id, 200)
+      likeState.hashes = new Set(songs.map((song) => song.hash))
+      likeState.fileids = Object.fromEntries(songs.map((song) => [song.hash, song.fileid || 0]))
+    } catch {
+      // 离线或请求失败时保留现有状态
+    } finally {
+      loadPromise = null
+    }
+  })()
+  return loadPromise
 }
 
 export function isLiked(hash) {
-  return likeState.hashes.includes(hash)
+  return likeState.hashes.has(hash)
 }
 
 export async function toggleLike(song) {
@@ -45,28 +61,34 @@ export async function toggleLike(song) {
     showToast('离线状态无法操作')
     return
   }
-  if (!likeState.listid) await loadLikes()
-  if (!likeState.listid) {
-    showToast('未找到「我喜欢」歌单')
-    return
-  }
-  const liked = likeState.hashes.includes(song.hash)
+  if (toggling.has(song.hash)) return
+  toggling.add(song.hash)
   try {
-    if (liked) {
-      const fileid = song.fileid || likeState.fileids[song.hash]
-      if (!fileid) {
-        showToast('缺少歌曲信息，无法取消喜欢')
-        return
-      }
-      await api.removeLike({ ...song, fileid }, likeState.listid)
-      likeState.hashes = likeState.hashes.filter((hash) => hash !== song.hash)
-      showToast('已取消喜欢')
-    } else {
-      await api.addLike(song, likeState.listid)
-      likeState.hashes = [...likeState.hashes, song.hash]
-      showToast('已添加到我喜欢')
+    if (!likeState.listid) await loadLikes()
+    if (!likeState.listid) {
+      showToast('未找到「我喜欢」歌单')
+      return
     }
-  } catch (error) {
-    showToast(error.message)
+    const liked = likeState.hashes.has(song.hash)
+    try {
+      if (liked) {
+        const fileid = song.fileid || likeState.fileids[song.hash]
+        if (!fileid) {
+          showToast('缺少歌曲信息，无法取消喜欢')
+          return
+        }
+        await api.removeLike({ ...song, fileid }, likeState.listid)
+        likeState.hashes.delete(song.hash)
+        showToast('已取消喜欢')
+      } else {
+        await api.addLike(song, likeState.listid)
+        likeState.hashes.add(song.hash)
+        showToast('已添加到我喜欢')
+      }
+    } catch (error) {
+      showToast(error.message)
+    }
+  } finally {
+    toggling.delete(song.hash)
   }
 }
