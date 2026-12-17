@@ -170,16 +170,15 @@ body,
 
 .page-header {
   position: sticky;
-  top: env(safe-area-inset-top);
+  top: 0;
   z-index: 15;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  margin: 0 -16px 14px;
-  padding: 8px 16px 12px;
-  background: linear-gradient(180deg, var(--bg) 62%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
+  margin: calc(-18px - env(safe-area-inset-top)) -16px 14px;
+  padding: calc(26px + env(safe-area-inset-top)) 16px 12px;
+  background: var(--bg);
+  box-shadow: 0 1px 0 var(--line);
 }
 
 .page-header h1 {
