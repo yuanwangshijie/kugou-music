@@ -8,3 +8,4 @@ dist
 .codebuddy/
 .vscode/
 .idea/
+.git-rewrite/
