@@ -177,6 +177,15 @@ async function evictFor(needed, keepHash) {
   setItems(offlineState.items.filter((item) => !evictedSet.has(item.hash)))
 }
 
+export async function clearAllOffline() {
+  const items = [...offlineState.items]
+  for (const item of items) {
+    await deleteRecord(item.hash)
+    revokeUrl(item.hash)
+  }
+  setItems([])
+}
+
 export async function cacheSong(song, options = {}) {
   if (!canCacheSong({ hasToken: Boolean(auth.token), hash: song?.hash, cached: isCached(song.hash), caching: isCaching(song.hash) })) {
     if (!auth.token && !options.silent) showToast('请先登录后再缓存')

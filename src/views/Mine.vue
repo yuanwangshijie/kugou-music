@@ -9,7 +9,7 @@ import {
   performUpgradeVip,
 } from '../services/daily'
 import { installApp, installState } from '../pwa'
-import { initOffline, offlineState, removeOffline } from '../offline'
+import { clearAllOffline as clearOfflineCache, initOffline, offlineState, removeOffline } from '../offline'
 import { getMyPlaylists } from '../likes'
 import { fixImg, fmtSize } from '../utils'
 
@@ -33,6 +33,23 @@ const code = ref('')
 const sending = ref(false)
 const logging = ref(false)
 const loadUserFailed = ref(false)
+const offlineExpanded = ref(false)
+const confirmDialog = ref(null)
+const visibleOfflineItems = computed(() =>
+  offlineExpanded.value ? offlineState.items : offlineState.items.slice(0, 3)
+)
+
+function askConfirm({ title, message, confirmText = '确认' }) {
+  return new Promise((resolve) => {
+    confirmDialog.value = { title, message, confirmText, resolve }
+  })
+}
+
+function closeConfirm(ok) {
+  const dialog = confirmDialog.value
+  confirmDialog.value = null
+  dialog?.resolve(ok)
+}
 const countdown = ref(0)
 let timer = null
 let cdTimer = null
@@ -241,11 +258,37 @@ function playOffline(item) {
 }
 
 async function deleteOffline(item) {
+  const ok = await askConfirm({
+    title: '删除离线缓存',
+    message: `确定删除《${item.song.name}》的离线缓存吗？`,
+    confirmText: '删除',
+  })
+  if (!ok) return
   try {
     const playing = player.current?.hash === item.hash
     await removeOffline(item.hash)
     if (playing && player.playing) toggle()
     showToast(playing ? '已删除缓存，当前歌曲已暂停' : '已删除缓存')
+  } catch (error) {
+    showToast(error.message)
+  }
+}
+
+async function clearAllOffline() {
+  const total = offlineState.items.length
+  if (!total) return
+  const ok = await askConfirm({
+    title: '清除全部离线缓存',
+    message: `确定清除全部 ${total} 首离线缓存吗？清除后需要重新联网缓存。`,
+    confirmText: '清除全部',
+  })
+  if (!ok) return
+  try {
+    const playingCached = Boolean(player.current && offlineState.hashes.includes(player.current.hash))
+    await clearOfflineCache()
+    if (playingCached && player.playing) toggle()
+    offlineExpanded.value = false
+    showToast(playingCached ? '已清除全部缓存，当前歌曲已暂停' : '已清除全部离线缓存')
   } catch (error) {
     showToast(error.message)
   }
@@ -416,11 +459,14 @@ async function install() {
     </section>
 
     <section v-if="offlineState.items.length" class="section">
-      <div class="section-head">
+      <div class="section-head offline-head">
         <h2>离线音乐</h2>
-        <span class="offline-size">{{ fmtSize(offlineState.totalSize) }}</span>
+        <div class="offline-head-actions">
+          <span class="offline-size">{{ fmtSize(offlineState.totalSize) }}</span>
+          <button class="offline-clear" @click="clearAllOffline">清除全部</button>
+        </div>
       </div>
-      <div v-for="item in offlineState.items" :key="item.hash" class="offline-item">
+      <div v-for="item in visibleOfflineItems" :key="item.hash" class="offline-item">
         <button class="offline-main" @click="playOffline(item)">
           <img v-if="item.song.cover" class="offline-cover" :src="fixImg(item.song.cover)" alt="" />
           <div v-else class="offline-cover offline-cover-fallback">♪</div>
@@ -435,6 +481,13 @@ async function install() {
           </svg>
         </button>
       </div>
+      <button
+        v-if="offlineState.items.length > 3"
+        class="offline-toggle"
+        @click="offlineExpanded = !offlineExpanded"
+      >
+        {{ offlineExpanded ? '收起' : `展开全部（${offlineState.items.length} 首）` }}
+      </button>
     </section>
 
     <section class="section">
@@ -464,6 +517,21 @@ async function install() {
         <button class="pill-btn ghost" @click="closeQr">关闭</button>
       </div>
     </div>
+    </transition>
+
+    <transition name="pop" :duration="200">
+      <div v-if="confirmDialog" class="confirm-mask" @click.self="closeConfirm(false)">
+        <div class="confirm-panel">
+          <div class="confirm-title">{{ confirmDialog.title }}</div>
+          <div class="confirm-message">{{ confirmDialog.message }}</div>
+          <div class="confirm-actions">
+            <button class="pill-btn ghost" @click="closeConfirm(false)">取消</button>
+            <button class="pill-btn offline-danger" @click="closeConfirm(true)">
+              {{ confirmDialog.confirmText }}
+            </button>
+          </div>
+        </div>
+      </div>
     </transition>
   </div>
 </template>
@@ -676,6 +744,27 @@ async function install() {
   font-size: 11px;
 }
 
+.offline-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.offline-clear {
+  color: #ff7a7a;
+  font-size: 12px;
+}
+
+.offline-toggle {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 0;
+  text-align: center;
+  color: var(--primary);
+  font-size: 12px;
+}
+
 .offline-item {
   display: flex;
   align-items: center;
@@ -753,6 +842,54 @@ async function install() {
   background: var(--card);
   color: var(--text-2);
   font-size: 13px;
+}
+
+.confirm-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.confirm-panel {
+  width: min(320px, 100%);
+  padding: 20px 18px 16px;
+  border-radius: 20px;
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+.confirm-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.confirm-message {
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.confirm-actions .pill-btn {
+  flex: 1;
+  margin-top: 0;
+}
+
+.offline-danger {
+  background: rgba(255, 92, 92, 0.16);
+  color: #ff7a7a;
 }
 
 .qr-mask {
