@@ -7,7 +7,7 @@ RUN apk add --no-cache git \
   && git config --global url."https://github.com/".insteadOf "git@github.com:"
 
 COPY package.json package-lock.json ./
-RUN npm install --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 
 COPY . .
 RUN npm run build && npm prune --omit=dev
@@ -21,7 +21,9 @@ WORKDIR /app
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY server.cjs ./
+COPY server ./server
 COPY docker/nginx.conf /etc/nginx/http.d/default.conf
+COPY docker/security-headers.conf /etc/nginx/security-headers.conf
 COPY docker/supervisord.conf /etc/supervisord.conf
 
 EXPOSE 8080

@@ -1,7 +1,13 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, auth, dailyStatus, ensureDevice, logout, markDaily } from '../api'
+import { api, auth, ensureDevice, logout } from '../api'
+import {
+  dailyStatus,
+  performClaimVip,
+  performSignIn,
+  performUpgradeVip,
+} from '../services/daily'
 import { installApp, installState } from '../pwa'
 import { initOffline, offlineState, removeOffline } from '../offline'
 import { getMyPlaylists } from '../likes'
@@ -10,10 +16,11 @@ import { fixImg, fmtSize } from '../utils'
 defineOptions({ name: 'Mine' })
 import SongItem from '../components/SongItem.vue'
 import { clearHistory, getHistory, playList, player, toggle } from '../play'
-import { themeState, toggleTheme } from '../theme'
+import { themeModeLabel, themeState, toggleTheme } from '../theme'
 import { showToast } from '../toast'
 
 const router = useRouter()
+const themeLabel = computed(() => themeModeLabel())
 const user = ref(null)
 const qr = ref(null)
 const qrStatus = ref('')
@@ -25,6 +32,7 @@ const mobile = ref('')
 const code = ref('')
 const sending = ref(false)
 const logging = ref(false)
+const loadUserFailed = ref(false)
 const countdown = ref(0)
 let timer = null
 let cdTimer = null
@@ -33,7 +41,15 @@ onMounted(async () => {
   history.value = getHistory()
   initOffline()
   await ensureDevice()
-  if (auth.token) loadUser()
+  if (auth.token) {
+    try {
+      const cached = JSON.parse(localStorage.getItem('kg_user') || 'null')
+      if (cached && String(cached.userid || '') === String(auth.userid)) user.value = cached
+    } catch {
+      // 缓存资料损坏时忽略
+    }
+    loadUser()
+  }
 })
 
 onBeforeUnmount(() => {
@@ -42,14 +58,24 @@ onBeforeUnmount(() => {
 })
 
 async function loadUser() {
+  loadUserFailed.value = false
   try {
-    user.value = await api.userDetail()
+    const detail = await api.userDetail()
+    user.value = detail
+    try {
+      localStorage.setItem('kg_user', JSON.stringify(detail))
+    } catch {
+      // 忽略缓存失败
+    }
     loadMyPlaylists()
   } catch (error) {
     if (error.code === 51002 || error.code === 20002) {
       logout()
       user.value = null
+      localStorage.removeItem('kg_user')
+      return
     }
+    loadUserFailed.value = true
   }
 }
 
@@ -61,6 +87,7 @@ watch(
       user.value = null
       likedPlaylist.value = null
       myPlaylists.value = []
+      loadUserFailed.value = false
       return
     }
     if (String(user.value?.userid || '') !== String(id)) {
@@ -174,49 +201,35 @@ function closeQr() {
 }
 
 async function signIn() {
-  try {
-    const json = await api.signIn()
-    markDaily('sign')
-    const hour = json.data?.award_vip_hour
-    showToast(hour ? `签到成功，获得 ${hour} 小时 VIP` : '签到成功')
-  } catch (error) {
-    if (error.code === 30000) {
-      markDaily('sign')
-      showToast('今天已经签到过了')
-    } else {
-      showToast(error.message)
-    }
+  const result = await performSignIn()
+  if (!result.ok) {
+    showToast(result.error.message)
+    return
   }
+  if (result.already) {
+    showToast('今天已经签到过了')
+    return
+  }
+  const hour = result.json?.data?.award_vip_hour
+  showToast(hour ? `签到成功，获得 ${hour} 小时 VIP` : '签到成功')
 }
 
 async function claimVip() {
-  try {
-    await api.dayVip()
-    markDaily('vip')
-    showToast('领取成功，获得 1 天畅听 VIP')
-  } catch (error) {
-    if (error.code === 131001) {
-      markDaily('vip')
-      showToast('今天已经领取过了')
-    } else {
-      showToast(error.message)
-    }
+  const result = await performClaimVip()
+  if (!result.ok) {
+    showToast(result.error.message)
+    return
   }
+  showToast(result.already ? '今天已经领取过了' : '领取成功，获得 1 天畅听 VIP')
 }
 
 async function upgradeVip() {
-  try {
-    await api.upgradeVip()
-    markDaily('upgrade')
-    showToast('升级成功，获得概念版 VIP')
-  } catch (error) {
-    if (/一天|已|频繁/.test(error.message)) {
-      markDaily('upgrade')
-      showToast('今天已经升级过了')
-    } else {
-      showToast(error.message)
-    }
+  const result = await performUpgradeVip()
+  if (!result.ok) {
+    showToast(result.error.message)
+    return
   }
+  showToast(result.already ? '今天已经升级过了' : '升级成功，获得概念版 VIP')
 }
 
 function playHistory(index) {
@@ -249,6 +262,8 @@ function doLogout() {
   user.value = null
   likedPlaylist.value = null
   myPlaylists.value = []
+  loadUserFailed.value = false
+  localStorage.removeItem('kg_user')
   showToast('已退出登录')
 }
 
@@ -267,8 +282,8 @@ async function install() {
       </div>
       <button
         class="theme-btn"
-        :aria-label="themeState.effective === 'dark' ? '切换为日间模式' : '切换为夜间模式'"
-        :title="themeState.effective === 'dark' ? '日间模式' : '夜间模式'"
+        :aria-label="`切换主题（当前：${themeLabel}）`"
+        :title="themeLabel"
         @click="toggleTheme"
       >
         <svg
@@ -334,6 +349,9 @@ async function install() {
     </div>
 
     <div v-else class="login-card">
+      <button v-if="auth.token && loadUserFailed" class="pill-btn" @click="loadUser">
+        资料加载失败，点击重试
+      </button>
       <div class="login-tabs">
         <button :class="{ active: loginMode === 'qr' }" @click="loginMode = 'qr'">扫码登录</button>
         <button :class="{ active: loginMode === 'mobile' }" @click="loginMode = 'mobile'">手机号登录</button>

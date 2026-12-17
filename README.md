@@ -96,10 +96,26 @@ docker run -d --name kugou-music -p 8080:8080 kugou-music
 
 每天 03:00 UTC 还会自动清理旧的 Actions 运行记录和 GHCR 镜像版本：Actions 只保留最新一条运行记录，镜像只保留最新版本（`latest` 受保护）。
 
+## 开发与检查
+
+```bash
+npm install
+npm run api     # 启动本地 API + 媒体代理
+npm run dev     # 启动前端开发服务
+npm run check   # 服务端语法检查 + 单元测试 + 生产构建
+```
+
+环境变量示例见 `.env.example`，常用项：
+
+- `VITE_API_BASE` / `VITE_MEDIA_BASE`：前端请求的 API 与媒体代理基础路径，默认同源 `/api`、`/media`
+- `API_PROXY_TARGET` / `MEDIA_PROXY_TARGET`：vite 开发代理目标
+- `MEDIA_HOST` / `MEDIA_PORT` / `MEDIA_MAX_ACTIVE` / `MEDIA_MAX_BYTES`：服务端媒体代理配置
+
 ## 说明
 
 - 登录在「我的」页点击获取二维码，或使用手机号验证码登录。
 - 音质在发现页右上角或播放页底部切换，高品和无损需要账号权益，拿不到地址时会自动回退为标准音质。
 - 评论发送和收藏需要登录；评论点赞数只读（上游没有公开的点赞接口）。
-- 离线缓存占用浏览器 IndexedDB 空间，首次需要联网缓存，播放时也会自动缓存当前歌曲。
+- 离线缓存占用浏览器 IndexedDB 空间，首次需要联网缓存；播放时自动缓存默认关闭，可在发现页右上角音质设置中开启。
+- 主题按钮按“夜间 → 日间 → 跟随系统”三态循环。
 - 接口与登录态仅供学习交流，请勿用于商业用途。

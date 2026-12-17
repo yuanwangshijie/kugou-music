@@ -2,7 +2,8 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import TabBar from './components/TabBar.vue'
-import { auth, autoDaily } from './api'
+import { auth } from './api'
+import { autoDaily } from './services/daily'
 import { loadLikes } from './likes'
 import { player } from './play'
 import { showToast, toastState } from './toast'
@@ -17,9 +18,13 @@ let edge = null
 let shellEl = null
 
 async function runDaily() {
-  const result = await autoDaily()
-  if (result.status === 'ok') showToast('今日签到和 1 天 VIP 已完成')
-  else if (result.status === 'fail') showToast(`自动执行失败：${result.errors.join('；')}`)
+  try {
+    const result = await autoDaily()
+    if (result.status === 'ok') showToast('今日签到和 1 天 VIP 已完成')
+    else if (result.status === 'fail') showToast(`自动执行失败：${result.errors.join('；')}`)
+  } catch (error) {
+    console.error('[daily] autoDaily failed', error)
+  }
 }
 
 function showScrollHint(type) {

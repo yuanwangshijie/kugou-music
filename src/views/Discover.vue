@@ -3,7 +3,7 @@ import { onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 defineOptions({ name: 'Discover' })
-import { api, ensureDevice, QUALITIES, setQuality, settings } from '../api'
+import { api, ensureDevice, QUALITIES, setAutoCache, setQuality, settings } from '../api'
 import AiRecommend from '../components/AiRecommend.vue'
 import SongItem from '../components/SongItem.vue'
 import { playList } from '../play'
@@ -26,6 +26,11 @@ let listScroll = 0
 function chooseQuality(item) {
   setQuality(item.value)
   showToast(`已切换为${item.label}音质`)
+}
+
+function toggleAutoCache(event) {
+  setAutoCache(event.target.checked)
+  showToast(settings.autoCache ? '已开启播放时自动缓存' : '已关闭播放时自动缓存')
 }
 
 function handleOnline() {
@@ -78,20 +83,23 @@ function openList(type, item) {
 
 onMounted(async () => {
   await ensureDevice()
-  try {
-    const [songs, rankList, playlistList] = await Promise.all([
-      api.newSongs(10),
-      api.ranks(),
-      api.topPlaylists(8),
-    ])
-    newSongs.value = songs
-    ranks.value = rankList.slice(0, 6)
-    playlists.value = playlistList.slice(0, 6)
-  } catch (error) {
-    if (!error.offline) showToast(error.message)
-  } finally {
-    loading.value = false
+  const [songsResult, ranksResult, playlistsResult] = await Promise.allSettled([
+    api.newSongs(10),
+    api.ranks(),
+    api.topPlaylists(8),
+  ])
+  const results = [
+    ['新歌速递', songsResult, (v) => (newSongs.value = v)],
+    ['排行榜', ranksResult, (v) => (ranks.value = v.slice(0, 6))],
+    ['歌单', playlistsResult, (v) => (playlists.value = v.slice(0, 6))],
+  ]
+  for (const [label, result, apply] of results) {
+    if (result.status === 'fulfilled') apply(result.value)
+    else if (!result.reason?.offline) {
+      showToast(`${label}加载失败：${result.reason?.message || '请稍后重试'}`)
+    }
   }
+  loading.value = false
   loadDiscover()
 })
 </script>
@@ -202,6 +210,13 @@ onMounted(async () => {
           <span v-if="settings.quality === item.value" class="quality-check">✓</span>
         </button>
         <p class="quality-tip">切换后下一首生效；高品和无损需要账号权益，失败时会提示</p>
+        <label class="auto-cache-row">
+          <span>
+            <span class="quality-name">播放时自动缓存</span>
+            <span class="quality-desc">默认关闭，开启后会后台下载当前歌曲占用本地存储</span>
+          </span>
+          <input type="checkbox" :checked="settings.autoCache" @change="toggleAutoCache" />
+        </label>
       </div>
     </div>
     </transition>
@@ -242,8 +257,7 @@ onMounted(async () => {
 }
 
 .quality-btn {
-  display: flex;
-  align-items: center;
+  display: flex;  align-items: center;
   justify-content: center;
   width: 38px;
   height: 38px;
@@ -344,6 +358,31 @@ onMounted(async () => {
   color: var(--text-3);
   font-size: 11px;
   line-height: 1.5;
+}
+
+.auto-cache-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.auto-cache-row > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.auto-cache-row input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--primary);
 }
 
 .search-entry {

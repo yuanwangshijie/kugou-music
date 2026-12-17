@@ -1,30 +1,37 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, auth, QUALITIES, setQuality, settings } from '../api'
+import { QUALITIES, setQuality, settings } from '../api'
 import { isLiked, toggleLike } from '../likes'
 import { cacheSong, isCached, isCaching } from '../offline'
-import {
-  clearQueue,
-  cycleRate,
-  moveInQueue,
-  next,
-  player,
-  playAt,
-  prev,
-  removeFromQueue,
-  seek,
-  setSleep,
-  sleep,
-  toggle,
-  toggleMode,
-} from '../play'
+import { cycleRate, next, player, prev, seek, sleep, toggle, toggleMode } from '../play'
 import { showToast } from '../toast'
 import { fixImg, fmtDuration } from '../utils'
+import { useLyricScrub } from '../composables/useLyricScrub'
+import CommentSheet from '../components/player/CommentSheet.vue'
+import QueueSheet from '../components/player/QueueSheet.vue'
+import SleepSheet from '../components/player/SleepSheet.vue'
 
 const router = useRouter()
 const lyricBox = ref(null)
 const playerEl = ref(null)
+const {
+  fullLyric,
+  scrubbing,
+  scrubPending,
+  scrubVisible,
+  scrubTime,
+  previewLyricIndex,
+  activeLyricIndex,
+  scrubLabel,
+  setFullLyric,
+  onLyricBlankClick,
+  onLyricLineClick,
+  onLyricPointerDown,
+  onLyricPointerMove,
+  finishLyricPointer,
+  confirmScrub,
+} = useLyricScrub(lyricBox)
 let dragStart = null
 let dragging = false
 let dragDelta = 0
@@ -138,34 +145,8 @@ const liked = computed(() => (player.current ? isLiked(player.current.hash) : fa
 const qualityShort = computed(() =>
   settings.quality === 'flac' ? 'SQ' : String(settings.quality || 128)
 )
-const commentText = ref('')
-const commentSending = ref(false)
 const queueOpen = ref(false)
 const sleepOpen = ref(false)
-const dragIndex = ref(-1)
-let queueDrag = null
-
-function startQueueDrag(index, event) {
-  const row = event.currentTarget.closest('.queue-item')
-  queueDrag = { index, startY: event.touches[0].clientY, height: row?.offsetHeight || 44 }
-  dragIndex.value = index
-}
-
-function endQueueDrag(event) {
-  if (!queueDrag) return
-  const delta = event.changedTouches[0].clientY - queueDrag.startY
-  const offset = Math.round(delta / queueDrag.height)
-  const from = queueDrag.index
-  const to = Math.max(0, Math.min(player.queue.length - 1, from + offset))
-  queueDrag = null
-  dragIndex.value = -1
-  if (to !== from) moveInQueue(from, to)
-}
-
-function cancelQueueDrag() {
-  queueDrag = null
-  dragIndex.value = -1
-}
 const sleepLeft = computed(() => {
   if (!sleep.until) return 0
   return Math.max(1, Math.round((sleep.until - sleep.now) / 60000))
@@ -176,32 +157,6 @@ function cycleQuality() {
   const item = QUALITIES[(index + 1) % QUALITIES.length]
   setQuality(item.value)
   showToast(`已切换为${item.label}音质（下一首生效）`)
-}
-
-async function submitComment() {
-  const content = commentText.value.trim()
-  if (!content || commentSending.value || !player.current) return
-  if (!auth.token || !auth.userid) {
-    showToast('请先登录')
-    return
-  }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    showToast('离线状态无法评论')
-    return
-  }
-  commentSending.value = true
-  try {
-    await api.sendComment(player.current, content)
-    commentText.value = ''
-    showToast('评论已发送')
-    comments.value = []
-    commentPage.value = 1
-    await loadComments()
-  } catch (error) {
-    showToast(error.message)
-  } finally {
-    commentSending.value = false
-  }
 }
 
 function toggleCache() {
@@ -217,67 +172,6 @@ function toggleCache() {
   cacheSong(player.current)
 }
 
-async function scrollActiveLyric() {
-  if (player.lyricIndex < 0 || !lyricBox.value) return
-  await nextTick()
-  const box = lyricBox.value
-  const el = box.querySelector('.active')
-  if (!el) return
-  const boxRect = box.getBoundingClientRect()
-  const elRect = el.getBoundingClientRect()
-  box.scrollTo({
-    top: box.scrollTop + elRect.top - boxRect.top - box.clientHeight / 2 + elRect.height / 2,
-    behavior: 'smooth',
-  })
-}
-
-watch(() => player.lyricIndex, scrollActiveLyric)
-
-const fullLyric = ref(false)
-let lyricTouch = null
-let lyricSuppressUntil = 0
-
-function setFullLyric(value) {
-  fullLyric.value = value
-  nextTick(scrollActiveLyric)
-}
-
-function onLyricTouchStart(event) {
-  if (event.touches.length !== 1) return
-  const touch = event.touches[0]
-  lyricTouch = { x: touch.clientX, y: touch.clientY }
-}
-
-function onLyricTouchEnd(event) {
-  if (!lyricTouch) return
-  const touch = event.changedTouches[0]
-  const dx = touch.clientX - lyricTouch.x
-  const dy = touch.clientY - lyricTouch.y
-  lyricTouch = null
-  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.2) return
-  if (dx < 0 && !fullLyric.value) {
-    lyricSuppressUntil = Date.now() + 350
-    setFullLyric(true)
-  } else if (dx > 0 && fullLyric.value) {
-    lyricSuppressUntil = Date.now() + 350
-    setFullLyric(false)
-  }
-}
-
-function onLyricBlankClick() {
-  if (Date.now() < lyricSuppressUntil) return
-  setFullLyric(!fullLyric.value)
-}
-
-function onLyricLineClick(line) {
-  if (Date.now() < lyricSuppressUntil) return
-  if (fullLyric.value) {
-    setFullLyric(false)
-    return
-  }
-  seek(line.time)
-}
-
 function onSeek(event) {
   seek(Number(event.target.value))
 }
@@ -287,73 +181,6 @@ function back() {
 }
 
 const commentsOpen = ref(false)
-const comments = ref([])
-const commentPage = ref(1)
-const commentLoading = ref(false)
-const commentTotal = ref(0)
-const repliesMap = ref({})
-let commentSeq = 0
-
-async function openComments() {
-  commentsOpen.value = true
-  comments.value = []
-  commentPage.value = 1
-  commentTotal.value = 0
-  repliesMap.value = {}
-  commentSeq += 1
-  commentLoading.value = false
-  await loadComments()
-}
-
-async function loadComments(more = false) {
-  if (commentLoading.value) return
-  const song = player.current
-  if (!song) return
-  const targetHash = song.hash
-  const targetPage = more ? commentPage.value + 1 : 1
-  const seq = ++commentSeq
-  commentLoading.value = true
-  try {
-    const result = await api.musicComments(song, targetPage)
-    if (seq !== commentSeq || player.current?.hash !== targetHash) return
-    commentPage.value = targetPage
-    comments.value = targetPage > 1 ? [...comments.value, ...result.comments] : result.comments
-    commentTotal.value = result.total
-  } catch (error) {
-    if (seq === commentSeq) showToast(error.message)
-  } finally {
-    if (seq === commentSeq) commentLoading.value = false
-  }
-}
-
-async function toggleReplies(comment) {
-  const state = repliesMap.value[comment.id]
-  if (state?.loaded) {
-    repliesMap.value = { ...repliesMap.value, [comment.id]: { ...state, open: !state.open } }
-    return
-  }
-  const targetHash = player.current?.hash
-  const song = player.current
-  if (!song) return
-  repliesMap.value = {
-    ...repliesMap.value,
-    [comment.id]: { loading: true, loaded: false, open: true, list: [] },
-  }
-  try {
-    const result = await api.commentReplies(song, comment.id)
-    if (player.current?.hash !== targetHash) return
-    repliesMap.value = {
-      ...repliesMap.value,
-      [comment.id]: { loading: false, loaded: true, open: true, list: result.replies },
-    }
-  } catch (error) {
-    showToast(error.message)
-    repliesMap.value = {
-      ...repliesMap.value,
-      [comment.id]: { loading: false, loaded: false, open: false, list: [] },
-    }
-  }
-}
 </script>
 
 <template>
@@ -406,26 +233,55 @@ async function toggleReplies(comment) {
       {{ player.current.singer }}<template v-if="player.current.album"> · {{ player.current.album }}</template>
     </div>
 
-    <div
-      ref="lyricBox"
-      class="lyrics"
-      @click.self="onLyricBlankClick"
-      @touchstart.passive="onLyricTouchStart"
-      @touchend="onLyricTouchEnd"
-    >
-      <p v-if="!player.lyric.length" class="lyric-empty">暂无歌词</p>
-      <p
-        v-for="(line, i) in player.lyric"
-        :key="i"
-        class="lyric-line"
-        :class="{ active: i === player.lyricIndex }"
-        @click="onLyricLineClick(line)"
+    <div class="lyrics-wrap">
+      <div
+        ref="lyricBox"
+        class="lyrics"
+        @click.self="onLyricBlankClick"
+        @pointerdown="onLyricPointerDown"
+        @pointermove="onLyricPointerMove"
+        @pointerup="finishLyricPointer"
+        @pointercancel="finishLyricPointer"
       >
-        {{ line.text }}
-      </p>
+        <div v-if="fullLyric && player.lyric.length" class="lyric-spacer" aria-hidden="true"></div>
+        <p v-if="!player.lyric.length" class="lyric-empty">暂无歌词</p>
+        <p
+          v-for="(line, i) in player.lyric"
+          :key="i"
+          :data-index="i"
+          class="lyric-line"
+          :class="{ active: i === activeLyricIndex, preview: scrubVisible && i === previewLyricIndex }"
+          @click="onLyricLineClick"
+        >
+          {{ line.text }}
+        </p>
+        <div v-if="fullLyric && player.lyric.length" class="lyric-spacer" aria-hidden="true"></div>
+      </div>
+
+      <div v-if="fullLyric && scrubVisible" class="scrub-indicator">
+        <div class="scrub-line">
+          <span class="scrub-tag">从这开始 {{ scrubLabel }}</span>
+        </div>
+        <button
+          class="scrub-play"
+          aria-label="从这里播放"
+          @pointerdown.stop
+          @click.stop="confirmScrub"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5.5v13l10-6.5z" />
+          </svg>
+        </button>
+      </div>
     </div>
 
-    <p v-if="fullLyric" class="lyric-full-hint">点击任意处或右滑返回</p>
+    <p v-if="fullLyric" class="lyric-full-hint">上下拖动歌词定位，点右侧按钮播放；点空白处或右上角关闭</p>
+
+    <button v-if="fullLyric" class="lyric-close" aria-label="退出全屏歌词" @click="setFullLyric(false)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+      </svg>
+    </button>
 
     <div class="progress-wrap">
       <input
@@ -495,7 +351,7 @@ async function toggleReplies(comment) {
             <path d="M12 20.3 4.6 13a4.7 4.7 0 0 1 6.6-6.7l.8.8.8-.8A4.7 4.7 0 1 1 19.4 13z" />
           </svg>
         </button>
-        <button aria-label="评论" @click="openComments">
+        <button aria-label="评论" @click="commentsOpen = true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z" stroke-linejoin="round" />
           </svg>
@@ -524,131 +380,11 @@ async function toggleReplies(comment) {
       </div>
     </div>
 
-    <transition name="sheet" :duration="240">
-      <div v-if="commentsOpen" class="comment-mask" @click.self="commentsOpen = false">
-      <div class="comment-sheet">
-        <div class="sheet-head">
-          <span>评论{{ commentTotal ? ` ${commentTotal}` : '' }}</span>
-          <button @click="commentsOpen = false">关闭</button>
-        </div>
-        <div class="sheet-body">
-          <div v-if="commentLoading && !comments.length" class="loading">加载中…</div>
-          <div v-else-if="!comments.length" class="empty">暂无评论</div>
-          <div v-for="item in comments" :key="item.id" class="comment-item">
-            <img v-if="item.pic" class="comment-avatar" :src="fixImg(item.pic, 60)" alt="" />
-            <div v-else class="comment-avatar comment-avatar-fallback">♪</div>
-            <div class="comment-main">
-              <div class="comment-meta">{{ item.user }} · {{ item.time }}</div>
-              <div class="comment-text">{{ item.content }}</div>
-              <div class="comment-foot">
-                <span class="comment-like">
-                  <svg viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 20.3 4.6 13a4.7 4.7 0 0 1 6.6-6.7l.8.8.8-.8A4.7 4.7 0 1 1 19.4 13z" />
-                  </svg>
-                  {{ item.likes }}
-                </span>
-                <button v-if="item.replyCount" class="reply-toggle" @click="toggleReplies(item)">
-                  {{ repliesMap[item.id]?.open ? '收起回复' : `展开 ${item.replyCount} 条回复` }}
-                </button>
-              </div>
-              <div v-if="repliesMap[item.id]?.open" class="reply-list">
-                <div v-if="repliesMap[item.id].loading" class="reply-loading">加载中…</div>
-                <div
-                  v-for="(reply, i) in repliesMap[item.id].list"
-                  :key="reply.id || i"
-                  class="reply-item"
-                >
-                  <span class="reply-user">{{ reply.user }}：</span>{{ reply.content }}
-                  <span class="reply-like">♥ {{ reply.likes }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <button
-            v-if="comments.length && comments.length < commentTotal"
-            class="load-more"
-            :disabled="commentLoading"
-            @click="loadComments(true)"
-          >
-            {{ commentLoading ? '加载中…' : '加载更多' }}
-          </button>
-        </div>
 
-        <div class="comment-input-row">
-          <input
-            v-model="commentText"
-            type="text"
-            maxlength="200"
-            placeholder="写评论…"
-            @keyup.enter="submitComment"
-          />
-          <button :disabled="commentSending || !commentText.trim()" @click="submitComment">
-            {{ commentSending ? '发送中…' : '发送' }}
-          </button>
-        </div>
-      </div>
-    </div>
-    </transition>
 
-    <transition name="sheet" :duration="240">
-      <div v-if="queueOpen" class="comment-mask" @click.self="queueOpen = false">
-        <div class="comment-sheet">
-          <div class="sheet-head">
-            <span>播放队列 {{ player.queue.length }}</span>
-            <button @click="queueOpen = false">关闭</button>
-          </div>
-          <div class="sheet-body">
-            <div
-              v-for="(item, i) in player.queue"
-              :key="item.hash + i"
-              class="queue-item"
-              :class="{ active: i === player.index, dragging: dragIndex === i }"
-              @click="playAt(i); queueOpen = false"
-            >
-              <span
-                class="queue-drag"
-                aria-hidden="true"
-                @touchstart.passive="startQueueDrag(i, $event)"
-                @touchend="endQueueDrag"
-                @touchcancel="cancelQueueDrag"
-              >⋮⋮</span>
-              <span class="queue-index">{{ i === player.index && player.playing ? '♪' : i + 1 }}</span>
-              <span class="queue-name">{{ item.name }}<small> · {{ item.singer }}</small></span>
-              <button class="queue-del" aria-label="从队列移除" @click.stop="removeFromQueue(i)">×</button>
-            </div>
-            <div v-if="!player.queue.length" class="empty">队列为空</div>
-            <button v-if="player.queue.length" class="queue-clear" @click="clearQueue(); queueOpen = false">
-              清空队列
-            </button>
-          </div>
-        </div>
-      </div>
-    </transition>
-
-    <transition name="sheet" :duration="240">
-      <div v-if="sleepOpen" class="comment-mask" @click.self="sleepOpen = false">
-        <div class="comment-sheet">
-          <div class="sheet-head">
-            <span>睡眠定时器</span>
-            <button @click="sleepOpen = false">关闭</button>
-          </div>
-          <div class="sheet-body">
-            <p v-if="sleepLeft" class="sleep-left">剩余约 {{ sleepLeft }} 分钟</p>
-            <button
-              v-for="m in [15, 30, 60, 90]"
-              :key="m"
-              class="sleep-option"
-              @click="setSleep(m); sleepOpen = false"
-            >
-              {{ m }} 分钟后停止
-            </button>
-            <button v-if="sleepLeft" class="sleep-option" @click="setSleep(0); sleepOpen = false">
-              关闭定时
-            </button>
-          </div>
-        </div>
-      </div>
-    </transition>
+    <CommentSheet v-model:open="commentsOpen" />
+    <QueueSheet v-model:open="queueOpen" />
+    <SleepSheet v-model:open="sleepOpen" />
   </div>
 
   <div v-else class="page full">
@@ -665,16 +401,6 @@ async function toggleReplies(comment) {
 </template>
 
 <style scoped>
-.sheet-enter-active .comment-sheet,
-.sheet-leave-active .comment-sheet {
-  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.sheet-enter-from .comment-sheet,
-.sheet-leave-to .comment-sheet {
-  transform: translateY(100%);
-}
-
 html[data-theme='light'] .player-bg {
   opacity: 0.22;
 }
@@ -732,9 +458,11 @@ html[data-theme='light'] .art {
   from {
     transform: translateY(100%);
   }
-  to {
+
+to {
     transform: translateY(0);
   }
+
 }
 
 .player-bg {
@@ -832,6 +560,7 @@ html[data-theme='light'] .art {
   to {
     transform: rotate(360deg);
   }
+
 }
 
 .song-title {
@@ -854,10 +583,18 @@ html[data-theme='light'] .art {
   text-overflow: ellipsis;
 }
 
-.lyrics {
+.lyrics-wrap {
+  position: relative;
   flex: 1;
   min-height: 0;
   margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.lyrics {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   text-align: center;
@@ -884,14 +621,26 @@ html[data-theme='light'] .art {
   display: none;
 }
 
-.player.lyric-full .lyrics {
+.player.lyric-full .lyrics-wrap {
   margin-top: calc(16px + env(safe-area-inset-top));
+  margin-left: env(safe-area-inset-left);
+  margin-right: env(safe-area-inset-right);
+}
+
+.player.lyric-full .lyrics {
+  margin-top: 0;
   mask-image: none;
   -webkit-mask-image: none;
+  touch-action: none;
+}
+
+.lyric-spacer {
+  height: calc(var(--app-height, 100vh) * 0.5 - 60px);
+  pointer-events: none;
 }
 
 .player.lyric-full .lyric-line {
-  padding: 9px 0;
+  padding: 9px 4px;
   font-size: 18px;
 }
 
@@ -901,7 +650,9 @@ html[data-theme='light'] .art {
 }
 
 .player.lyric-full .lyric-empty {
+  margin-top: calc(var(--app-height, 100vh) * 0.36);
   font-size: 15px;
+  pointer-events: none;
 }
 
 .lyric-full-hint {
@@ -914,12 +665,89 @@ html[data-theme='light'] .art {
   pointer-events: none;
 }
 
+.scrub-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% + 24px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.scrub-line {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--primary), rgba(255, 255, 255, 0.7));
+  box-shadow: 0 0 10px rgba(76, 141, 255, 0.45);
+}
+
+.scrub-tag {
+  position: absolute;
+  left: 0;
+  top: 8px;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+.scrub-play {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  flex: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.scrub-play:active {
+  transform: scale(0.92);
+}
+
+.player.lyric-full .lyric-line.preview {
+  color: var(--primary);
+  font-size: 21px;
+  font-weight: 600;
+  text-shadow: 0 0 12px rgba(76, 141, 255, 0.35);
+}
+
+.lyric-close {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(14px + env(safe-area-inset-right));
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(12, 13, 18, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text);
+  backdrop-filter: blur(8px);
+}
+
 .lyric-line {
   margin: 0;
   padding: 7px 0;
   color: var(--text-3);
   font-size: 14px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   transition: color 0.2s, transform 0.2s;
 }
 
@@ -934,6 +762,7 @@ html[data-theme='light'] .art {
   margin-top: 30px;
   color: var(--text-3);
   font-size: 13px;
+  pointer-events: none;
 }
 
 .progress-wrap {
@@ -1063,294 +892,24 @@ html[data-theme='light'] .art {
   color: var(--primary);
 }
 
-.queue-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--line);
-  color: var(--text-2);
-  font-size: 13px;
-}
+@media (max-height: 520px) {
+  .player.lyric-full .lyrics-wrap {
+    margin-top: calc(8px + env(safe-area-inset-top));
+  }
 
-.queue-item.active {
-  color: var(--text);
-}
+.player.lyric-full .lyric-line {
+    padding: 5px 4px;
+    font-size: 16px;
+  }
 
-.queue-item.dragging {
-  opacity: 0.55;
-}
+.player.lyric-full .lyric-line.active,
+  .player.lyric-full .lyric-line.preview {
+    font-size: 18px;
+  }
 
-.queue-drag {
-  width: 22px;
-  flex: none;
-  text-align: center;
-  color: var(--text-3);
-  font-size: 14px;
-  letter-spacing: -2px;
-  touch-action: none;
-}
+.lyric-full-hint {
+    display: none;
+  }
 
-.queue-clear {
-  display: block;
-  width: 100%;
-  margin-top: 10px;
-  padding: 12px 0;
-  text-align: center;
-  color: #ff7a7a;
-  font-size: 13px;
-}
-
-.queue-index {
-  width: 20px;
-  flex: none;
-  text-align: center;
-  color: var(--text-3);
-  font-size: 11px;
-}
-
-.queue-name {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.queue-name small {
-  color: var(--text-3);
-  font-size: 11px;
-}
-
-.queue-del {
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: 50%;
-  color: var(--text-3);
-  font-size: 17px;
-  line-height: 1;
-}
-
-.sleep-left {
-  margin: 4px 0 8px;
-  text-align: center;
-  color: var(--text-3);
-  font-size: 12px;
-}
-
-.sleep-option {
-  display: block;
-  width: 100%;
-  padding: 14px 0;
-  text-align: center;
-  border-bottom: 1px solid var(--line);
-  color: var(--text);
-  font-size: 14px;
-}
-
-.comment-input-row {
-  display: flex;
-  gap: 8px;
-  padding: 10px 16px 12px;
-  border-top: 1px solid var(--line);
-}
-
-.comment-input-row input {
-  flex: 1;
-  min-width: 0;
-  height: 38px;
-  padding: 0 12px;
-  border: 0;
-  outline: none;
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--text);
-  font-size: 13px;
-}
-
-.comment-input-row input::placeholder {
-  color: var(--text-3);
-}
-
-.comment-input-row button {
-  flex: none;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: 999px;
-  background: var(--primary);
-  color: #fff;
-  font-size: 13px;
-}
-
-.comment-input-row button:disabled {
-  opacity: 0.5;
-}
-
-.comment-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
-}
-
-.comment-sheet {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: 520px;
-  max-height: 72dvh;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-bottom: 0;
-  border-radius: 28px 28px 0 0;
-  padding-bottom: env(safe-area-inset-bottom);
-  box-shadow: var(--glass-shadow);
-}
-
-.comment-sheet::before {
-  content: '';
-  position: absolute;
-  top: 6px;
-  left: 50%;
-  translate: -50% 0;
-  width: 36px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--glass-border);
-}
-
-.sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 22px 16px 16px;
-  font-size: 15px;
-  font-weight: 600;
-  border-bottom: 1px solid var(--line);
-}
-
-.sheet-head button {
-  color: var(--text-3);
-  font-size: 13px;
-  font-weight: 400;
-}
-
-.sheet-body {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px 16px 16px;
-}
-
-.comment-item {
-  display: flex;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.comment-avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex: none;
-  background: var(--card-2);
-}
-
-.comment-avatar-fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-3);
-  font-size: 13px;
-}
-
-.comment-main {
-  min-width: 0;
-}
-
-.comment-meta {
-  color: var(--text-3);
-  font-size: 11px;
-}
-
-.comment-text {
-  margin-top: 4px;
-  font-size: 13px;
-  line-height: 1.5;
-  word-break: break-word;
-}
-
-.comment-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 6px;
-  color: var(--text-3);
-  font-size: 11px;
-}
-
-.comment-like {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.comment-like svg {
-  width: 12px;
-  height: 12px;
-}
-
-.reply-toggle {
-  color: #7fb0ff;
-  font-size: 11px;
-}
-
-.reply-list {
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--card);
-}
-
-.reply-loading {
-  color: var(--text-3);
-  font-size: 11px;
-}
-
-.reply-item {
-  padding: 4px 0;
-  color: var(--text-2);
-  font-size: 12px;
-  line-height: 1.6;
-  word-break: break-word;
-}
-
-.reply-user {
-  color: #7fb0ff;
-}
-
-.reply-like {
-  margin-left: 6px;
-  color: var(--text-3);
-  font-size: 11px;
-}
-
-.load-more {
-  display: block;
-  width: 100%;
-  height: 38px;
-  margin-top: 12px;
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--text-2);
-  font-size: 12px;
 }
 </style>

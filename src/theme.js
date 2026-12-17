@@ -1,4 +1,6 @@
 import { reactive } from 'vue'
+import { showToast } from './toast'
+import { nextThemeMode, resolveTheme, themeModeLabel } from './services/themeMode.js'
 
 const STORAGE_KEY = 'kg_theme'
 const media =
@@ -12,8 +14,7 @@ function storedMode() {
 }
 
 function resolve(mode) {
-  if (mode === 'light' || mode === 'dark') return mode
-  return media?.matches ? 'dark' : 'light'
+  return resolveTheme(mode, Boolean(media?.matches))
 }
 
 export const themeState = reactive({
@@ -30,10 +31,13 @@ function apply() {
   if (meta) meta.setAttribute('content', themeState.effective === 'dark' ? '#0c0d12' : '#f5f7fb')
 }
 
+
 export function toggleTheme() {
-  themeState.mode = themeState.effective === 'dark' ? 'light' : 'dark'
-  localStorage.setItem(STORAGE_KEY, themeState.mode)
+  const next = nextThemeMode(themeState.mode)
+  themeState.mode = next
+  localStorage.setItem(STORAGE_KEY, next)
   apply()
+  showToast(`已切换为${themeModeLabel(next)}`)
 }
 
 export function initTheme() {
@@ -42,3 +46,5 @@ export function initTheme() {
     if (themeState.mode === 'system') apply()
   })
 }
+
+export { themeModeLabel }

@@ -1,8 +1,9 @@
 import { reactive } from 'vue'
-import { api, auth, ensureDevice } from './api'
+import { api, auth, ensureDevice, settings } from './api'
 import { cacheSong, getOffline } from './offline'
 import { showToast } from './toast'
 import { fixImg } from './utils'
+import { CONFIG, mediaProxyUrl } from './config'
 
 const audio = new Audio()
 audio.preload = 'auto'
@@ -89,7 +90,7 @@ function restoreState() {
 function syncLyric() {
   const lines = player.lyric
   let index = -1
-  const current = audio.currentTime + 0.2
+  const current = audio.currentTime + CONFIG.lyricOffset
   let lo = 0
   let hi = lines.length - 1
   while (lo <= hi) {
@@ -236,7 +237,7 @@ function addHistory(song) {
   if (!song?.hash) return
   const list = getHistory().filter((s) => s.hash !== song.hash)
   list.unshift(song)
-  localStorage.setItem('kg_history', JSON.stringify(list.slice(0, 50)))
+  localStorage.setItem('kg_history', JSON.stringify(list.slice(0, CONFIG.historyLimit)))
 }
 
 async function loadLyric(song, token) {
@@ -286,13 +287,12 @@ async function load(index, autoplay = true) {
     player.duration = (song.duration || 0) / 1000
     if (offlineLyric) syncLyric()
     // HTTPS 页面不能直接播放 http 音频，统一走同源 /media 代理
-    const playUrl =
-      !offline && url.startsWith('http://') ? `/media/?url=${encodeURIComponent(url)}` : url
+    const playUrl = !offline && url.startsWith('http://') ? mediaProxyUrl(url) : url
     audio.src = playUrl
     audio.playbackRate = player.rate
     autoSkipCount = 0
     updateMediaSession(song)
-    if (!offline && url && !navigator.connection?.saveData) {
+    if (!offline && url && settings.autoCache && !navigator.connection?.saveData) {
       cacheSong(song, { url, silent: true }).catch(() => {})
     }
     if (resumeTime > 0) {
@@ -322,7 +322,7 @@ async function load(index, autoplay = true) {
         error.offline || (typeof navigator !== 'undefined' && navigator.onLine === false)
       if (offline) {
         showToast('离线模式无法播放该歌曲，请联网后缓存')
-      } else if (auth.token && player.queue.length > 1 && autoSkipCount < Math.min(player.queue.length, 5)) {
+      } else if (auth.token && player.queue.length > 1 && autoSkipCount < Math.min(player.queue.length, CONFIG.maxAutoSkip)) {
         autoSkipCount += 1
         showToast(`${error.message || '播放失败'}，已自动切到下一首`)
         next()
@@ -488,8 +488,10 @@ checkSleep()
 
 export function seek(seconds) {
   if (!Number.isFinite(seconds)) return
-  audio.currentTime = seconds
-  player.currentTime = seconds
+  const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : player.duration || 0
+  const target = duration ? Math.min(Math.max(seconds, 0), duration) : Math.max(seconds, 0)
+  audio.currentTime = target
+  player.currentTime = target
   saveProgress()
 }
 

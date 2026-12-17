@@ -63,9 +63,18 @@ function play(index) {
   playList(songs.value, index)
 }
 
+function shuffle(list) {
+  const result = [...list]
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[result[i], result[j]] = [result[j], result[i]]
+  }
+  return result
+}
+
 function playAll() {
   if (!songs.value.length) return
-  playList([...songs.value].sort(() => Math.random() - 0.5), 0)
+  playList(shuffle(songs.value), 0)
   router.push('/player')
 }
 

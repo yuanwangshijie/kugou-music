@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import SongItem from '../components/SongItem.vue'
-import { cacheList, offlineState } from '../offline'
+import BatchCacheButton from '../components/BatchCacheButton.vue'
 import { playList } from '../play'
 import { showToast } from '../toast'
 
@@ -21,6 +21,22 @@ const suggestions = ref([])
 let suggestTimer = null
 let suggestSeq = 0
 let searchSeq = 0
+let searchAbort = null
+let suggestAbort = null
+
+function abortSearch() {
+  if (searchAbort) {
+    searchAbort.abort()
+    searchAbort = null
+  }
+}
+
+function abortSuggest() {
+  if (suggestAbort) {
+    suggestAbort.abort()
+    suggestAbort = null
+  }
+}
 
 onMounted(() => {
   try {
@@ -41,10 +57,15 @@ onMounted(() => {
   }
 })
 
-onBeforeUnmount(() => clearTimeout(suggestTimer))
+onBeforeUnmount(() => {
+  clearTimeout(suggestTimer)
+  abortSearch()
+  abortSuggest()
+})
 
 watch(keyword, (value) => {
   clearTimeout(suggestTimer)
+  abortSuggest()
   const kw = value.trim()
   if (!kw) {
     suggestions.value = []
@@ -52,11 +73,15 @@ watch(keyword, (value) => {
   }
   suggestTimer = setTimeout(async () => {
     const seq = ++suggestSeq
+    const controller = new AbortController()
+    suggestAbort = controller
     try {
-      const list = await api.searchSuggest(kw)
+      const list = await api.searchSuggest(kw, { signal: controller.signal })
       if (seq === suggestSeq) suggestions.value = list
     } catch {
       if (seq === suggestSeq) suggestions.value = []
+    } finally {
+      if (suggestAbort === controller) suggestAbort = null
     }
   }, 250)
 })
@@ -69,6 +94,9 @@ function clearHistory() {
 async function doSearch(reset = true, pageNo = 1) {
   const value = keyword.value.trim()
   if (!value) return
+  abortSearch()
+  const controller = new AbortController()
+  searchAbort = controller
   const seq = ++searchSeq
   if (reset) {
     page.value = 1
@@ -79,7 +107,7 @@ async function doSearch(reset = true, pageNo = 1) {
   }
   loading.value = true
   try {
-    const result = await api.search(value, pageNo)
+    const result = await api.search(value, pageNo, { signal: controller.signal })
     if (seq !== searchSeq) return
     page.value = pageNo
     songs.value = pageNo === 1 ? result.songs : songs.value.concat(result.songs)
@@ -89,8 +117,9 @@ async function doSearch(reset = true, pageNo = 1) {
       localStorage.setItem('kg_search_history', JSON.stringify(history.value))
     }
   } catch (error) {
-    if (seq === searchSeq && !error.offline) showToast(error.message)
+    if (seq === searchSeq && !error.offline && !error.aborted) showToast(error.message)
   } finally {
+    if (searchAbort === controller) searchAbort = null
     if (seq === searchSeq) loading.value = false
   }
 }
@@ -174,13 +203,7 @@ watch(
       <SongItem v-for="(song, i) in songs" :key="song.hash" :song="song" :index="i" @play="playList(songs, i)" />
       <div v-if="!loading && !songs.length" class="empty">没有找到相关歌曲</div>
       <div v-if="loading" class="loading">正在搜索…</div>
-      <button v-if="songs.length" class="load-more" :disabled="!!offlineState.batch" @click="cacheList(songs)">
-        {{
-          offlineState.batch
-            ? `缓存中 ${offlineState.batch.done}/${offlineState.batch.total}`
-            : '缓存当前列表'
-        }}
-      </button>
+      <BatchCacheButton v-if="songs.length" class="load-more" :songs="songs" label="缓存当前列表" />
       <button v-if="songs.length && songs.length < total" class="load-more" :disabled="loading" @click="loadMore">
         加载更多
       </button>

@@ -1,3 +1,5 @@
+const { COMMENT_CODE, COMMENT_APPID, COMMENT_CLIENTVER, COMMENT_SALT } = require('./server/constants.cjs')
+
 // 上游接口对 userid 类型敏感，把 Authorization 解析出的 userid 统一转成数字
 const utilPath = require.resolve('kugoumusicapi/util/index.js')
 const util = require(utilPath)
@@ -32,7 +34,7 @@ require.cache[commentPath].exports = (params, useAxios) =>
       show_classify: 1,
       show_hotword_list: 1,
       extdata: '0',
-      code: 'fc4be23b4e972707f36b8a828a93ba8a',
+      code: COMMENT_CODE,
     },
     cookie: params?.cookie || {},
   })
@@ -62,16 +64,16 @@ require.cache[commentSendPath].exports = async (params, useAxios) => {
   const name = `${params.name || ''}`
   const mixsongid = Number(params.mixsongid || specialId || 0)
   const data = JSON.stringify({ data: { content, album_audio_id: mixsongid } })
-  const appid = 3116
-  const clientver = 11440
-  const salt = 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA'
+  const appid = COMMENT_APPID
+  const clientver = COMMENT_CLIENTVER
+  const salt = COMMENT_SALT
   const key = cryptoMd5(`${appid}${salt}${clientver}${clienttime}${mid}${data}`)
   return useAxios({
     url: '/index.php',
     method: 'POST',
     params: {
       r: 'commentsv3/add',
-      code: 'fc4be23b4e972707f36b8a828a93ba8a',
+      code: COMMENT_CODE,
       childrenid: specialId,
       childrenname: name,
       kugouid: userid,
@@ -116,7 +118,7 @@ require.cache[commentDelPath].exports = (params, useAxios) => {
   const specialId = `${params.special_id || params.childrenid || params.mixsongid || ''}`
   const config = buildCommentDelConfig(
     { ...params, special_id: specialId, cid, mixsongid: params.mixsongid },
-    'fc4be23b4e972707f36b8a828a93ba8a'
+    COMMENT_CODE
   )
   return useAxios(config)
 }
@@ -143,6 +145,21 @@ require.cache[lyricSearchPath].exports = (params, useAxios) =>
     notSignature: true,
   })
 
+// 启动冒烟校验：确认上游补丁全部生效，避免升级依赖后静默失效
+function verifyPatches() {
+  const checks = [
+    ['cookieToJson', require(utilPath).cookieToJson !== parseCookie],
+    ['comment_music', typeof require.cache[commentPath].exports === 'function' && require.cache[commentPath].exports !== originalComment],
+    ['comment_music_send', typeof require.cache[commentSendPath].exports === 'function' && require.cache[commentSendPath].exports !== originalCommentSend],
+    ['comment_music_del', typeof require.cache[commentDelPath].exports === 'function' && require.cache[commentDelPath].exports !== originalCommentDel],
+    ['search_lyric', typeof require.cache[lyricSearchPath].exports === 'function' && require.cache[lyricSearchPath].exports !== originalLyricSearch],
+  ]
+  const failed = checks.filter(([, ok]) => !ok).map(([name]) => name)
+  if (failed.length) throw new Error(`[patch] 上游补丁校验失败: ${failed.join(', ')}`)
+  console.log(`[patch] verified ${checks.length} upstream patches`)
+}
+verifyPatches()
+
 // 媒体下载代理：前端通过同源 /media 下载音频做离线缓存，避免 CDN 跨域限制
 const http = require('node:http')
 const https = require('node:https')
@@ -150,6 +167,9 @@ const https = require('node:https')
 const MEDIA_PORT = Number(process.env.MEDIA_PORT || 3001)
 const MEDIA_HOST = process.env.MEDIA_HOST || '127.0.0.1'
 const UPSTREAM_TIMEOUT = 15000
+const MAX_ACTIVE_MEDIA = Number(process.env.MEDIA_MAX_ACTIVE || 16)
+const MAX_MEDIA_BYTES = Number(process.env.MEDIA_MAX_BYTES || 200 * 1024 * 1024)
+let activeMedia = 0
 
 function isAllowedHost(url) {
   const host = url.hostname
@@ -199,8 +219,36 @@ http
       res.end()
       return
     }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.statusCode = 405
+      res.end('method not allowed')
+      return
+    }
+    if (activeMedia >= MAX_ACTIVE_MEDIA) {
+      res.statusCode = 503
+      res.end('too many requests')
+      return
+    }
 
-    const requestUrl = new URL(req.url, 'http://127.0.0.1')
+    const startedAt = Date.now()
+    activeMedia += 1
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      activeMedia -= 1
+    }
+    res.on('close', release)
+    res.on('finish', release)
+
+    let requestUrl
+    try {
+      requestUrl = new URL(req.url, 'http://127.0.0.1')
+    } catch {
+      res.statusCode = 400
+      res.end('bad request')
+      return
+    }
     const target = requestUrl.searchParams.get('url')
     if (!target) {
       res.statusCode = 400
@@ -226,12 +274,33 @@ http
     const headers = { 'User-Agent': 'Mozilla/5.0' }
     if (req.headers.range) headers.Range = req.headers.range
 
+    const fail = (status, message, error) => {
+      if (!res.headersSent) {
+        res.statusCode = status
+        res.end(message)
+      } else {
+        res.destroy()
+      }
+      console.log(
+        `[media] ${req.method} ${parsed.hostname} ${status} ${Date.now() - startedAt}ms${error ? ` ${error}` : ''}`
+      )
+    }
+
     requestMedia(parsed, headers)
       .then(({ res: upstreamRes, req: upstreamReq }) => {
+        const contentLength = Number(upstreamRes.headers['content-length'] || 0)
+        if (contentLength > MAX_MEDIA_BYTES) {
+          upstreamRes.resume()
+          upstreamReq.destroy()
+          fail(413, 'response too large')
+          return
+        }
+        const contentType = upstreamRes.headers['content-type'] || 'audio/mpeg'
+        const isImage = contentType.startsWith('image/')
         res.writeHead(upstreamRes.statusCode || 200, {
-          'Content-Type': upstreamRes.headers['content-type'] || 'audio/mpeg',
+          'Content-Type': contentType,
           'Accept-Ranges': 'bytes',
-          'Cache-Control': 'no-store',
+          'Cache-Control': isImage ? 'public, max-age=86400' : 'no-store',
           ...(upstreamRes.headers['content-length']
             ? { 'Content-Length': upstreamRes.headers['content-length'] }
             : {}),
@@ -239,23 +308,48 @@ http
             ? { 'Content-Range': upstreamRes.headers['content-range'] }
             : {}),
         })
+        if (req.method === 'HEAD') {
+          upstreamRes.resume()
+          upstreamReq.destroy()
+          res.end()
+          return
+        }
+        let received = 0
+        upstreamRes.on('data', (chunk) => {
+          received += chunk.length
+          if (received > MAX_MEDIA_BYTES) {
+            upstreamRes.destroy()
+            upstreamReq.destroy()
+            res.destroy()
+          }
+        })
         upstreamRes.on('error', () => res.destroy())
         upstreamReq.on('error', () => res.destroy())
+        upstreamRes.on('end', () => {
+          console.log(
+            `[media] ${req.method} ${parsed.hostname} ${res.statusCode} ${received}B ${Date.now() - startedAt}ms`
+          )
+        })
         upstreamRes.pipe(res)
         res.on('close', () => upstreamReq.destroy())
       })
       .catch((error) => {
-        if (!res.headersSent) {
-          res.statusCode = 502
-          res.end(error.message || 'proxy error')
-        } else {
-          res.destroy()
-        }
+        fail(502, error.message || 'proxy error', error.message)
       })
   })
   .listen(MEDIA_PORT, MEDIA_HOST, () => {
     console.log(`[media] proxy running on http://${MEDIA_HOST}:${MEDIA_PORT}`)
   })
+
+// 脱敏日志查询参数，避免 userid/token 等个人信息落盘
+function redactLogArg(arg) {
+  if (typeof arg !== 'string') return arg
+  return arg.replace(/([?&](?:userid|token|t1|keywords)=)[^&\s]+/gi, '$1***')
+}
+for (const method of ['log', 'warn', 'error']) {
+  const original = console[method].bind(console)
+  console[method] = (...args) => original(...args.map(redactLogArg))
+}
 
 // 以概念版(lite)模式启动 KuGouMusicApi
 process.env.platform = 'lite'

@@ -1,8 +1,10 @@
+import { CONFIG, mediaProxyUrl } from './config.js'
+
 export function fixImg(url, size = 240) {
   if (!url) return ''
   const src = String(url).replace('{size}', size)
   // 酷狗图片是 http，App WebView 会拦明文/混合内容，走同源代理
-  return src.startsWith('http://') ? `/media/?url=${encodeURIComponent(src)}` : src
+  return src.startsWith('http://') ? mediaProxyUrl(src) : src
 }
 
 export function fmtSize(bytes) {
@@ -29,6 +31,10 @@ function calcDuration(raw, audioInfo) {
 }
 
 // 各接口字段命名不同，统一成播放器需要的结构
+/**
+ * @param {object} raw
+ * @returns {import('./types').Song}
+ */
 export function toSong(raw = {}) {
   const full = raw.name || raw.filename || ''
   let name = raw.SongName || raw.songname || raw.song_name || full
@@ -78,6 +84,29 @@ export function toSong(raw = {}) {
       '',
     duration: calcDuration(raw, audioInfo),
   }
+}
+
+/**
+ * 在按时间排序的歌词中查找当前时间对应的行索引
+ * @param {import('./types').LyricLine[]} lines
+ * @param {number} time 秒
+ * @returns {number}
+ */
+export function findLyricIndex(lines, time) {
+  let index = -1
+  let lo = 0
+  let hi = lines.length - 1
+  const target = time + CONFIG.lyricOffset
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (lines[mid].time <= target) {
+      index = mid
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  return index
 }
 
 export function parseLrc(text) {

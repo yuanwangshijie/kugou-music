@@ -18,6 +18,15 @@
   --glass-blur: blur(28px) saturate(180%);
   --tab-h: 58px;
   --radius: 22px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 :root[data-theme='light'] {
@@ -417,6 +426,7 @@ html.keyboard-open .bottom-dock {
   height: 100%;
   object-fit: cover;
   border-radius: 50%;
+  pointer-events: none;
 }
 
 .tab-center img.spin {
@@ -426,6 +436,7 @@ html.keyboard-open .bottom-dock {
 .tab-center-fallback {
   color: var(--text-3);
   font-size: 18px;
+  pointer-events: none;
 }
 
 @keyframes tab-spin {

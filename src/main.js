@@ -1,11 +1,6 @@
 import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import App from './App.vue'
-import Discover from './views/Discover.vue'
-import Search from './views/Search.vue'
-import Mine from './views/Mine.vue'
-import ListPage from './views/ListPage.vue'
-import Player from './views/Player.vue'
 import { initKeyboard } from './keyboard'
 import { initOffline } from './offline'
 import { initTheme } from './theme'
@@ -16,14 +11,22 @@ import './style.css'
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', component: Discover },
-    { path: '/search', component: Search },
-    { path: '/mine', component: Mine },
-    { path: '/list', component: ListPage },
-    { path: '/player', component: Player, meta: { fullscreen: true } },
+    { path: '/', component: () => import('./views/Discover.vue') },
+    { path: '/search', component: () => import('./views/Search.vue') },
+    { path: '/mine', component: () => import('./views/Mine.vue') },
+    { path: '/list', component: () => import('./views/ListPage.vue') },
+    { path: '/player', component: () => import('./views/Player.vue'), meta: { fullscreen: true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior: (to, from, savedPosition) => savedPosition || { top: 0 },
+})
+
+window.addEventListener('error', (event) => {
+  console.error('[global-error]', event.error || event.message)
+})
+
+window.addEventListener('unhandledrejection', (event) => {
+  console.error('[unhandled-rejection]', event.reason)
 })
 
 createApp(App).use(router).mount('#app')

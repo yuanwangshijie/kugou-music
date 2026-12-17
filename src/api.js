@@ -1,8 +1,20 @@
 import { reactive } from 'vue'
 import { fixImg, parseLrc, toSong } from './utils'
 import { showToast } from './toast'
+import { CONFIG } from './config'
 
-const BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/$/, '')
+const BASE = CONFIG.apiBase
+
+export class ApiError extends Error {
+  constructor(message, { code, status, offline = false, aborted = false } = {}) {
+    super(message)
+    this.name = 'ApiError'
+    if (code !== undefined) this.code = code
+    if (status !== undefined) this.status = status
+    this.offline = offline
+    this.aborted = aborted
+  }
+}
 
 export const auth = reactive({
   token: localStorage.getItem('kg_token') || '',
@@ -23,13 +35,23 @@ export function loadQuality() {
   return value === 320 || value === 128 ? value : 128
 }
 
+function loadAutoCache() {
+  return localStorage.getItem('kg_auto_cache') === '1'
+}
+
 export const settings = reactive({
   quality: loadQuality(),
+  autoCache: loadAutoCache(),
 })
 
 export function setQuality(value) {
   settings.quality = value
   localStorage.setItem('kg_quality', String(value))
+}
+
+export function setAutoCache(value) {
+  settings.autoCache = Boolean(value)
+  localStorage.setItem('kg_auto_cache', settings.autoCache ? '1' : '0')
 }
 
 export function persistAuth(data) {
@@ -87,7 +109,7 @@ function query(params) {
   return str ? `?${str}` : ''
 }
 
-async function request(path, { method = 'GET', params, body } = {}) {
+async function request(path, { method = 'GET', params, body, signal } = {}) {
   const headers = {}
   const parts = []
   if (auth.token) parts.push(`token=${auth.token}`)
@@ -106,7 +128,9 @@ async function request(path, { method = 'GET', params, body } = {}) {
 
   let res
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 15000)
+  const timer = setTimeout(() => controller.abort(), CONFIG.requestTimeout)
+  const onExternalAbort = () => controller.abort()
+  signal?.addEventListener('abort', onExternalAbort, { once: true })
   try {
     res = await fetch(BASE + path + query(finalParams), {
       method,
@@ -116,28 +140,34 @@ async function request(path, { method = 'GET', params, body } = {}) {
     })
   } catch (err) {
     clearTimeout(timer)
-    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
-    const error = new Error(
-      offline
-        ? '当前无网络，已进入离线模式'
-        : err?.name === 'AbortError'
-          ? '请求超时，请稍后重试'
-          : '无法连接 API 服务，请确认已启动 npm run api'
+    signal?.removeEventListener('abort', onExternalAbort)
+    const aborted = Boolean(signal?.aborted)
+    const offline = !aborted && typeof navigator !== 'undefined' && navigator.onLine === false
+    const error = new ApiError(
+      aborted
+        ? '请求已取消'
+        : offline
+          ? '当前无网络，已进入离线模式'
+          : err?.name === 'AbortError'
+            ? '请求超时，请稍后重试'
+            : '无法连接 API 服务，请确认已启动 npm run api',
+      { offline, aborted }
     )
-    error.offline = offline
     throw error
   }
 
   const json = await res.json().catch(() => null)
   clearTimeout(timer)
-  if (!json) throw new Error(`服务异常 (${res.status})`)
+  signal?.removeEventListener('abort', onExternalAbort)
+  if (!json) throw new ApiError(`服务异常 (${res.status})`, { status: res.status })
+  if (res.status >= 400 && json.status !== 0) {
+    throw new ApiError(json.error_msg || `服务异常 (${res.status})`, { status: res.status })
+  }
   const code = Number(json.error_code)
-  if (code === 20028) throw new Error(ERROR_TEXT[20028])
+  if (code === 20028) throw new ApiError(ERROR_TEXT[20028], { code })
   if (json.status === 0 && code) {
     const detail = typeof json.data === 'string' ? json.data : ''
-    const error = new Error(detail || ERROR_TEXT[code] || json.error_msg || `请求失败 (${code})`)
-    error.code = code
-    throw error
+    throw new ApiError(detail || ERROR_TEXT[code] || json.error_msg || `请求失败 (${code})`, { code })
   }
   return json
 }
@@ -171,31 +201,10 @@ export function logout() {
   localStorage.removeItem('kg_t1')
 }
 
-function todayKey() {
+export function todayKey() {
   return new Date()
     .toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
     .replace(/\//g, '-')
-}
-
-const DAILY_SIGN_KEY = 'kg_sign_ok'
-const DAILY_VIP_KEY = 'kg_vip_ok'
-const DAILY_UPGRADE_KEY = 'kg_upgrade_ok'
-const DAILY_KEYS = { sign: DAILY_SIGN_KEY, vip: DAILY_VIP_KEY, upgrade: DAILY_UPGRADE_KEY }
-
-function dailyDone(key) {
-  const today = todayKey()
-  return localStorage.getItem(key) === today || localStorage.getItem('kg_daily_ok') === today
-}
-
-export const dailyStatus = reactive({
-  sign: dailyDone(DAILY_SIGN_KEY),
-  vip: dailyDone(DAILY_VIP_KEY),
-  upgrade: dailyDone(DAILY_UPGRADE_KEY),
-})
-
-export function markDaily(kind) {
-  localStorage.setItem(DAILY_KEYS[kind], todayKey())
-  dailyStatus[kind] = true
 }
 
 async function fetchSongUrl(song, quality) {
@@ -308,15 +317,18 @@ export const api = {
       }))
     ),
 
-  rankSongs: (rankid) =>
-    request('/rank/audio', { method: 'POST', body: { rankid, pagesize: 50 } }).then((j) =>
-      (j.data?.songlist || []).map(toSong).filter((s) => s.hash)
-    ),
+  rankSongs: (rankid, options = {}) =>
+    request('/rank/audio', {
+      method: 'POST',
+      body: { rankid, pagesize: 50 },
+      signal: options.signal,
+    }).then((j) => (j.data?.songlist || []).map(toSong).filter((s) => s.hash)),
 
-  playlistSongs: (id, pagesize = 50) =>
-    request('/playlist/track/all', { params: { id, pagesize, _t: Date.now() } }).then((j) =>
-      (j.data?.songs || []).map(toSong).filter((s) => s.hash)
-    ),
+  playlistSongs: (id, pagesize = 50, options = {}) =>
+    request('/playlist/track/all', {
+      params: { id, pagesize, _t: Date.now() },
+      signal: options.signal,
+    }).then((j) => (j.data?.songs || []).map(toSong).filter((s) => s.hash)),
 
   myPlaylists: () =>
     request('/user/playlist', { method: 'POST', body: { pagesize: 200 } }).then((j) => {
@@ -337,8 +349,11 @@ export const api = {
       }
     }),
 
-  search: (keywords, page = 1) =>
-    request('/search', { params: { keywords, type: 'song', page, pagesize: 20 } }).then((j) => ({
+  search: (keywords, page = 1, options = {}) =>
+    request('/search', {
+      params: { keywords, type: 'song', page, pagesize: 20 },
+      signal: options.signal,
+    }).then((j) => ({
       total: j.data?.total || 0,
       songs: (j.data?.lists || []).map(toSong).filter((s) => s.hash),
     })),
@@ -348,15 +363,18 @@ export const api = {
       (j.data?.list?.[0]?.keywords || []).map((item) => item.keyword).filter(Boolean).slice(0, 10)
     ),
 
-  searchSuggest: (keywords) =>
-    request('/search/suggest', { params: { keywords, _t: Date.now() } }).then((j) =>
+  searchSuggest: (keywords, options = {}) =>
+    request('/search/suggest', {
+      params: { keywords, _t: Date.now() },
+      signal: options.signal,
+    }).then((j) =>
       (j.data?.[0]?.RecordDatas || []).map((item) => item.HintInfo).filter(Boolean).slice(0, 8)
     ),
 
   songUrl,
   lyric,
 
-  musicComments: (song, page = 1, pagesize = 20) =>
+  musicComments: (song, page = 1, pagesize = 20, options = {}) =>
     request('/comment/music', {
       method: 'POST',
       params: {
@@ -366,6 +384,7 @@ export const api = {
         page,
         pagesize,
       },
+      signal: options.signal,
     }).then((j) => {
       if (j.status !== 1) throw new Error(j.msg || '评论加载失败')
       return {
@@ -382,7 +401,7 @@ export const api = {
       }
     }),
 
-  commentReplies: (song, commentId, page = 1, pagesize = 10) =>
+  commentReplies: (song, commentId, page = 1, pagesize = 10, options = {}) =>
     request('/comment/floor', {
       method: 'POST',
       params: {
@@ -392,6 +411,7 @@ export const api = {
         page,
         pagesize,
       },
+      signal: options.signal,
     }).then((j) => {
       if (j.status !== 1) throw new Error(j.msg || '回复加载失败')
       return {
@@ -467,50 +487,4 @@ export const api = {
         name: `${song.singer || ''} - ${song.name}`,
       },
     }),
-}
-
-// 登录后自动签到并领取每日 VIP，两项各自记录，失败下次启动重试
-export async function autoDaily() {
-  if (!auth.token || !auth.userid) return { status: 'skip' }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return { status: 'skip' }
-
-  const needSign = !dailyDone(DAILY_SIGN_KEY)
-  const needVip = !dailyDone(DAILY_VIP_KEY)
-  const needUpgrade = !dailyDone(DAILY_UPGRADE_KEY)
-  if (!needSign && !needVip && !needUpgrade) return { status: 'done' }
-
-  await ensureDevice()
-  const errors = []
-
-  if (needSign) {
-    try {
-      await api.signIn()
-      markDaily('sign')
-    } catch (error) {
-      if (error.code === 30000) markDaily('sign')
-      else errors.push(`签到：${error.message}`)
-    }
-  }
-
-  if (needVip) {
-    try {
-      await api.dayVip()
-      markDaily('vip')
-    } catch (error) {
-      if (error.code === 131001) markDaily('vip')
-      else errors.push(`VIP：${error.message}`)
-    }
-  }
-
-  if (needUpgrade && dailyDone(DAILY_VIP_KEY)) {
-    try {
-      await api.upgradeVip()
-      markDaily('upgrade')
-    } catch (error) {
-      if (/一天|已|频繁/.test(error.message)) markDaily('upgrade')
-      else errors.push(`概念版VIP：${error.message}`)
-    }
-  }
-
-  return errors.length ? { status: 'fail', errors } : { status: 'ok' }
 }

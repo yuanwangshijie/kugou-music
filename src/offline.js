@@ -1,12 +1,14 @@
 import { reactive } from 'vue'
-import { api, ensureDevice } from './api'
+import { api, auth, ensureDevice } from './api'
 import { showToast } from './toast'
+import { CONFIG, mediaProxyUrl } from './config'
+import { canCacheSong, selectEvictions } from './services/offlinePolicy.js'
 
 const DB_NAME = 'kugou-lite'
 const DB_VERSION = 2
 const STORE = 'offline'
 const META = 'meta'
-const MAX_BYTES = 300 * 1024 * 1024
+const MAX_BYTES = CONFIG.offlineMaxBytes
 
 export const offlineState = reactive({
   hashes: [],
@@ -158,23 +160,28 @@ export async function getOffline(hash) {
 }
 
 async function evictFor(needed, keepHash) {
-  let total = offlineState.totalSize
-  if (total + needed <= MAX_BYTES) return
-  const evicted = new Set()
-  const items = offlineState.items
-  for (let i = items.length - 1; i >= 0 && total + needed > MAX_BYTES; i -= 1) {
-    const item = items[i]
-    if (item.hash === keepHash) continue
-    await deleteRecord(item.hash)
-    revokeUrl(item.hash)
-    total -= item.size
-    evicted.add(item.hash)
+  if (offlineState.totalSize + needed <= MAX_BYTES) return
+  const { evicted } = selectEvictions({
+    items: offlineState.items,
+    totalSize: offlineState.totalSize,
+    needed,
+    maxBytes: MAX_BYTES,
+    keepHash,
+  })
+  if (!evicted.length) return
+  for (const hash of evicted) {
+    await deleteRecord(hash)
+    revokeUrl(hash)
   }
-  if (evicted.size) setItems(items.filter((item) => !evicted.has(item.hash)))
+  const evictedSet = new Set(evicted)
+  setItems(offlineState.items.filter((item) => !evictedSet.has(item.hash)))
 }
 
 export async function cacheSong(song, options = {}) {
-  if (!song?.hash || isCached(song.hash) || isCaching(song.hash)) return false
+  if (!canCacheSong({ hasToken: Boolean(auth.token), hash: song?.hash, cached: isCached(song.hash), caching: isCaching(song.hash) })) {
+    if (!auth.token && !options.silent) showToast('请先登录后再缓存')
+    return false
+  }
   const { silent = false, url: presetUrl } = options
   cachingSet.add(song.hash)
   offlineState.caching = [...offlineState.caching, song.hash]
@@ -186,7 +193,7 @@ export async function cacheSong(song, options = {}) {
     }
     await ensureDevice()
     const media = presetUrl || (await api.songUrl(song))
-    const res = await fetch(`/media/?url=${encodeURIComponent(media)}`)
+    const res = await fetch(mediaProxyUrl(media))
     if (!res.ok) throw new Error(`下载失败 (${res.status})`)
     const blob = await res.blob()
     if (!blob.size) throw new Error('下载内容为空')
@@ -227,6 +234,10 @@ export async function cacheSong(song, options = {}) {
 
 export async function cacheList(songs) {
   if (offlineState.batch) return
+  if (!auth.token) {
+    showToast('请先登录后再缓存')
+    return
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     showToast('离线状态无法缓存')
     return
@@ -237,14 +248,23 @@ export async function cacheList(songs) {
     return
   }
   offlineState.batch = { total: targets.length, done: 0 }
+  let cursor = 0
+  let done = 0
   let ok = 0
   let fail = 0
-  for (const song of targets) {
-    const success = await cacheSong(song, { silent: true })
-    if (success) ok += 1
-    else fail += 1
-    offlineState.batch = { total: targets.length, done: ok + fail }
+  const worker = async () => {
+    while (cursor < targets.length) {
+      const song = targets[cursor]
+      cursor += 1
+      const success = await cacheSong(song, { silent: true })
+      if (success) ok += 1
+      else fail += 1
+      done += 1
+      offlineState.batch = { total: targets.length, done }
+    }
   }
+  const workers = Math.min(CONFIG.offlineConcurrency, targets.length)
+  await Promise.all(Array.from({ length: workers }, () => worker()))
   offlineState.batch = null
   showToast(`缓存完成：成功 ${ok} 首${fail ? `，失败 ${fail} 首` : ''}`)
 }
