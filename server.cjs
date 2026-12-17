@@ -17,7 +17,7 @@ require.cache[utilPath].exports = {
 
 // 评论列表接口需要额外带 hash/childrenid，官方模块只传了 mixsongid
 const commentPath = require.resolve('kugoumusicapi/module/comment_music.js')
-require(commentPath)
+const originalComment = require(commentPath)
 require.cache[commentPath].exports = (params, useAxios) =>
   useAxios({
     url: '/mcomment/v1/cmtlist',
@@ -41,7 +41,7 @@ require.cache[commentPath].exports = (params, useAxios) =>
 
 // 评论发送：概念版参数会被评论服务以 20006 拒绝，改走标准版 appid/盐
 const commentSendPath = require.resolve('kugoumusicapi/module/comment_music_send.js')
-require(commentSendPath)
+const originalCommentSend = require(commentSendPath)
 const { cryptoMd5 } = require('kugoumusicapi/util/crypto.js')
 require.cache[commentSendPath].exports = async (params, useAxios) => {
   const content = `${params.content || ''}`.trim()
@@ -103,7 +103,7 @@ require.cache[commentSendPath].exports = async (params, useAxios) => {
 
 // 删除评论同样需要概念版签名
 const commentDelPath = require.resolve('kugoumusicapi/module/comment_music_del.js')
-require(commentDelPath)
+const originalCommentDel = require(commentDelPath)
 const { buildCommentDelConfig } = require('kugoumusicapi/module/_comment')
 require.cache[commentDelPath].exports = (params, useAxios) => {
   const cid = params.cid || params.comment_id
@@ -125,7 +125,7 @@ require.cache[commentDelPath].exports = (params, useAxios) => {
 
 // 歌词搜索改走旧版 /search，新版 /v1/search 需要额外签名，现在会返回空
 const lyricSearchPath = require.resolve('kugoumusicapi/module/search_lyric.js')
-require(lyricSearchPath)
+const originalLyricSearch = require(lyricSearchPath)
 require.cache[lyricSearchPath].exports = (params, useAxios) =>
   useAxios({
     baseURL: 'https://lyrics.kugou.com',
