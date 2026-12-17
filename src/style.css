@@ -175,8 +175,8 @@ body,
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  margin: calc(-18px - env(safe-area-inset-top)) -16px 14px;
-  padding: calc(26px + env(safe-area-inset-top)) 16px 12px;
+  margin: calc(-18px - env(safe-area-inset-top)) -16px 10px;
+  padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
   background: var(--bg);
   box-shadow: 0 1px 0 var(--line);
 }
