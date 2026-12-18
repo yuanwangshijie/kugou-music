@@ -1,7 +1,7 @@
 services:
-  kumao:
-    image: ghcr.io/yuanwangshijie/kumao:latest
-    container_name: kumao
+  kumao-music:
+    image: ghcr.io/yuanwangshijie/kumao-music:latest
+    container_name: kumao-music
     ports:
       - "8080:8080"
     restart: unless-stopped
