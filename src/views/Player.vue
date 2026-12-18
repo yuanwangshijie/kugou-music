@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { QUALITIES, setQuality, settings } from '../api'
+import { settings } from '../api'
 import { isLiked, toggleLike } from '../likes'
 import { cacheSong, isCached, isCaching } from '../offline'
 import { cycleRate, next, player, prev, seek, sleep, toggle, toggleMode } from '../play'
@@ -11,6 +11,7 @@ import { useLyricScrub } from '../composables/useLyricScrub'
 import CommentSheet from '../components/player/CommentSheet.vue'
 import QueueSheet from '../components/player/QueueSheet.vue'
 import SleepSheet from '../components/player/SleepSheet.vue'
+import QualitySheet from '../components/QualitySheet.vue'
 
 const router = useRouter()
 const lyricBox = ref(null)
@@ -147,17 +148,11 @@ const qualityShort = computed(() =>
 )
 const queueOpen = ref(false)
 const sleepOpen = ref(false)
+const qualityOpen = ref(false)
 const sleepLeft = computed(() => {
   if (!sleep.until) return 0
   return Math.max(1, Math.round((sleep.until - sleep.now) / 60000))
 })
-
-function cycleQuality() {
-  const index = QUALITIES.findIndex((item) => item.value === settings.quality)
-  const item = QUALITIES[(index + 1) % QUALITIES.length]
-  setQuality(item.value)
-  showToast(`已切换为${item.label}音质（下一首生效）`)
-}
 
 function toggleCache() {
   if (!player.current) return
@@ -365,8 +360,8 @@ const commentsOpen = ref(false)
             <path d="M12 4v10m0 0-4-4m4 4 4-4M5 19h14" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
-        <button :aria-label="`音质：${qualityShort}`" @click="cycleQuality">
-          <span class="quality-short">{{ qualityShort }}</span>
+        <button :class="{ active: qualityOpen }" :aria-label="`音质设置，当前${qualityShort}`" @click="qualityOpen = true">
+          <span class="quality-short">音质</span>
         </button>
         <button :aria-label="`播放速度 ${player.rate}x`" @click="cycleRate">
           <span class="quality-short">{{ player.rate }}x</span>
@@ -385,6 +380,7 @@ const commentsOpen = ref(false)
     <CommentSheet v-model:open="commentsOpen" />
     <QueueSheet v-model:open="queueOpen" />
     <SleepSheet v-model:open="sleepOpen" />
+    <QualitySheet v-model:open="qualityOpen" />
   </div>
 
   <div v-else class="page full">

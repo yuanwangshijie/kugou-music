@@ -3,7 +3,8 @@ import { onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 defineOptions({ name: 'Discover' })
-import { api, ensureDevice, QUALITIES, setAutoCache, setQuality, settings } from '../api'
+import { api, ensureDevice } from '../api'
+import QualitySheet from '../components/QualitySheet.vue'
 import AiRecommend from '../components/AiRecommend.vue'
 import SongItem from '../components/SongItem.vue'
 import { playList } from '../play'
@@ -20,18 +21,7 @@ const batchLoading = ref(false)
 const keyword = ref('')
 const qualityOpen = ref(false)
 const offline = ref(typeof navigator !== 'undefined' && navigator.onLine === false)
-const qualityOptions = QUALITIES
 let listScroll = 0
-
-function chooseQuality(item) {
-  setQuality(item.value)
-  showToast(`已切换为${item.label}音质`)
-}
-
-function toggleAutoCache(event) {
-  setAutoCache(event.target.checked)
-  showToast(settings.autoCache ? '已开启播放时自动缓存' : '已关闭播放时自动缓存')
-}
 
 function handleOnline() {
   offline.value = false
@@ -111,11 +101,7 @@ onMounted(async () => {
         <h1>发现</h1>
         <p>根据你的口味推荐</p>
       </div>
-      <button class="quality-btn" aria-label="音质设置" @click="qualityOpen = true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <path d="M4 10v4M8 7v10M12 5v14M16 8v8M20 10v4" stroke-linecap="round" />
-        </svg>
-      </button>
+      <button class="quality-btn" aria-label="音质设置" @click="qualityOpen = true">音质</button>
     </header>
 
     <div v-if="offline" class="offline-banner">
@@ -191,50 +177,11 @@ onMounted(async () => {
 
     <div v-if="loading" class="loading">正在加载…</div>
 
-    <transition name="sheet" :duration="240">
-      <div v-if="qualityOpen" class="quality-mask" @click.self="qualityOpen = false">
-      <div class="quality-sheet">
-        <div class="sheet-head">
-          <span>音质设置</span>
-          <button @click="qualityOpen = false">关闭</button>
-        </div>
-        <button
-          v-for="item in qualityOptions"
-          :key="item.value"
-          class="quality-option"
-          :class="{ active: settings.quality === item.value }"
-          @click="chooseQuality(item)"
-        >
-          <span class="quality-name">{{ item.label }}</span>
-          <span class="quality-desc">{{ item.desc }}</span>
-          <span v-if="settings.quality === item.value" class="quality-check">✓</span>
-        </button>
-        <p class="quality-tip">切换后下一首生效；高品和无损需要账号权益，失败时会提示</p>
-        <label class="auto-cache-row">
-          <span>
-            <span class="quality-name">播放时自动缓存</span>
-            <span class="quality-desc">默认关闭，开启后会后台下载当前歌曲占用本地存储</span>
-          </span>
-          <input type="checkbox" :checked="settings.autoCache" @change="toggleAutoCache" />
-        </label>
-      </div>
-    </div>
-    </transition>
+    <QualitySheet v-model:open="qualityOpen" show-auto-cache />
   </div>
 </template>
 
-<style scoped>
-.sheet-enter-active .quality-sheet,
-.sheet-leave-active .quality-sheet {
-  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.sheet-enter-from .quality-sheet,
-.sheet-leave-to .quality-sheet {
-  transform: translateY(100%);
-}
-
-.offline-banner {
+<style scoped>.offline-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -257,132 +204,17 @@ onMounted(async () => {
 }
 
 .quality-btn {
-  display: flex;  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: var(--card);
-  color: var(--text-2);
-  flex: none;
-}
-
-.quality-btn svg {
-  width: 18px;
-  height: 18px;
-}
-
-.quality-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
-}
-
-.quality-sheet {
-  position: relative;
-  width: 100%;
-  max-width: 520px;
-  padding: 0 16px calc(16px + env(safe-area-inset-bottom));
-  border: 1px solid var(--glass-border);
-  border-bottom: 0;
-  border-radius: 28px 28px 0 0;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-shadow);
-}
-
-.quality-sheet::before {
-  content: '';
-  position: absolute;
-  top: 6px;
-  left: 50%;
-  translate: -50% 0;
-  width: 36px;
-  height: 4px;
+  height: 34px;
+  padding: 0 14px;
   border-radius: 999px;
-  background: var(--glass-border);
-}
-
-.sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 22px 0 16px;
-  font-size: 15px;
-  font-weight: 600;
-  border-bottom: 1px solid var(--line);
-}
-
-.sheet-head button {
-  color: var(--text-3);
-  font-size: 13px;
-  font-weight: 400;
-}
-
-.quality-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 14px 0;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
-  color: var(--text-2);
-}
-
-.quality-option.active {
-  color: #7fb0ff;
-}
-
-.quality-name {
-  font-size: 14px;
-}
-
-.quality-desc {
-  flex: 1;
-  color: var(--text-3);
-  font-size: 11px;
-}
-
-.quality-check {
-  font-size: 14px;
-}
-
-.quality-tip {
-  margin: 14px 0 0;
-  color: var(--text-3);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.auto-cache-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-  padding: 10px 12px;
-  border-radius: 14px;
   background: var(--card);
-}
-
-.auto-cache-row > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.auto-cache-row input {
-  width: 20px;
-  height: 20px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
   flex: none;
-  accent-color: var(--primary);
 }
 
 .search-entry {
