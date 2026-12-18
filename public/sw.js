@@ -1,4 +1,4 @@
-const CACHE = 'kugou-lite-v2'
+const CACHE = 'kugou-lite-v3'
 const CORE = ['/', '/index.html', '/manifest.webmanifest']
 
 self.addEventListener('install', (event) => {

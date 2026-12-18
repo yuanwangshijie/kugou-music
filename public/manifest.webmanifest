@@ -1,6 +1,6 @@
 {
-  "name": "声屿",
-  "short_name": "声屿",
+  "name": "酷猫音乐",
+  "short_name": "酷猫音乐",
   "description": "个人音乐播放器，移动端优先",
   "start_url": "/",
   "scope": "/",

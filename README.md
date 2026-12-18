@@ -1,4 +1,4 @@
-# 声屿
+# 酷猫音乐
 
 基于 [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi) 的简易 Web 版酷狗音乐概念版，移动端优先。
 
