@@ -4,6 +4,7 @@ import { cacheSong, getOffline } from './offline'
 import { showToast } from './toast'
 import { fixImg } from './utils'
 import { CONFIG, mediaProxyUrl } from './config'
+import { buildShuffleOrder, nextCycleOrder } from './services/playOrder.js'
 
 const audio = new Audio()
 audio.preload = 'auto'
@@ -28,6 +29,10 @@ let seq = 0
 let autoSkipCount = 0
 let resumeTime = 0
 let lastSave = 0
+let shuffleOrder = []
+let shufflePos = -1
+let shuffleHistory = []
+const SHUFFLE_HISTORY_LIMIT = 50
 
 const STATE_KEY = 'kg_player'
 const TIME_KEY = 'kg_player_time'
@@ -43,6 +48,9 @@ function saveState() {
         queue: player.queue,
         index: player.index,
         mode: player.mode,
+        shuffleOrder,
+        shufflePos,
+        shuffleHistory,
       })
     )
   } catch {
@@ -71,6 +79,7 @@ function restoreState() {
     const rawIndex = Number.isInteger(saved.index) ? saved.index : 0
     player.index = Math.min(Math.max(rawIndex, 0), saved.queue.length - 1)
     player.mode = MODES.includes(saved.mode) ? saved.mode : 'list'
+    restoreShuffleState(saved)
     const song = player.current || saved.song
     let savedTime = Number(saved.time) || 0
     try {
@@ -348,6 +357,13 @@ export async function playList(songs, index = 0) {
     }
   }
   player.queue = list
+  if (player.mode === 'shuffle') {
+    startShuffle(list[target]?.hash)
+  } else {
+    shuffleOrder = []
+    shufflePos = -1
+    shuffleHistory = []
+  }
   load(target)
 }
 
@@ -372,27 +388,149 @@ function randomIndex() {
   return index
 }
 
+function queueHashes() {
+  return player.queue.map((song) => song.hash)
+}
+
+function indexOfHash(hash) {
+  return player.queue.findIndex((song) => song.hash === hash)
+}
+
+function pushShuffleHistory(hash) {
+  if (!hash || shuffleHistory[shuffleHistory.length - 1] === hash) return
+  shuffleHistory.push(hash)
+  if (shuffleHistory.length > SHUFFLE_HISTORY_LIMIT) shuffleHistory.shift()
+}
+
+function syncShuffleOrder() {
+  const hashes = queueHashes()
+  const queueSet = new Set(hashes)
+  shuffleOrder = shuffleOrder.filter((hash) => queueSet.has(hash))
+  for (const hash of hashes) {
+    if (!shuffleOrder.includes(hash)) shuffleOrder.push(hash)
+  }
+  shuffleHistory = shuffleHistory.filter((hash) => queueSet.has(hash))
+  const currentHash = player.current?.hash
+  if (currentHash) {
+    if (!shuffleOrder.includes(currentHash)) shuffleOrder.unshift(currentHash)
+    shufflePos = shuffleOrder.indexOf(currentHash)
+  } else {
+    shufflePos = -1
+  }
+}
+
+function startShuffle(currentHash) {
+  shuffleOrder = buildShuffleOrder(queueHashes(), currentHash)
+  shufflePos = currentHash ? Math.max(shuffleOrder.indexOf(currentHash), 0) : -1
+  shuffleHistory = []
+}
+
+function restoreShuffleState(saved) {
+  const hashes = queueHashes()
+  const queueSet = new Set(hashes)
+  shuffleOrder = Array.isArray(saved?.shuffleOrder)
+    ? saved.shuffleOrder.filter((hash) => typeof hash === 'string' && queueSet.has(hash))
+    : []
+  shuffleHistory = Array.isArray(saved?.shuffleHistory)
+    ? saved.shuffleHistory
+        .filter((hash) => typeof hash === 'string' && queueSet.has(hash))
+        .slice(-SHUFFLE_HISTORY_LIMIT)
+    : []
+  shufflePos = Number.isInteger(saved?.shufflePos) ? saved.shufflePos : -1
+  if (player.mode !== 'shuffle') {
+    shuffleOrder = []
+    shufflePos = -1
+    shuffleHistory = []
+    return
+  }
+  const currentHash = player.current?.hash
+  if (!shuffleOrder.length || (currentHash && !shuffleOrder.includes(currentHash))) {
+    startShuffle(currentHash)
+    return
+  }
+  const pos = currentHash ? shuffleOrder.indexOf(currentHash) : -1
+  if (pos >= 0) shufflePos = pos
+  else if (shufflePos < 0 || shufflePos >= shuffleOrder.length) shufflePos = 0
+}
+
+function nextShuffle() {
+  syncShuffleOrder()
+  const currentHash = player.current?.hash
+  if (!shuffleOrder.length) startShuffle(currentHash)
+  if (shufflePos < 0) shufflePos = Math.max(shuffleOrder.indexOf(currentHash), 0)
+  if (shufflePos < shuffleOrder.length - 1) {
+    const nextHash = shuffleOrder[shufflePos + 1]
+    const index = indexOfHash(nextHash)
+    if (index >= 0) {
+      pushShuffleHistory(currentHash)
+      shufflePos += 1
+      load(index)
+      return
+    }
+  }
+  pushShuffleHistory(currentHash)
+  shuffleOrder = nextCycleOrder(queueHashes(), currentHash)
+  shufflePos = 0
+  const index = indexOfHash(shuffleOrder[0])
+  if (index >= 0) load(index)
+}
+
+function prevShuffle() {
+  syncShuffleOrder()
+  while (shuffleHistory.length) {
+    const hash = shuffleHistory.pop()
+    const index = indexOfHash(hash)
+    if (index < 0) continue
+    const pos = shuffleOrder.indexOf(hash)
+    if (pos >= 0) shufflePos = pos
+    load(index)
+    return
+  }
+  if (shufflePos > 0) {
+    shufflePos -= 1
+    const index = indexOfHash(shuffleOrder[shufflePos])
+    if (index >= 0) {
+      load(index)
+      return
+    }
+  }
+  const index = randomIndex()
+  const pos = shuffleOrder.indexOf(player.queue[index]?.hash)
+  shufflePos = pos >= 0 ? pos : shufflePos
+  load(index)
+}
+
 export function next() {
   if (!player.queue.length) return
-  load(player.mode === 'shuffle' ? randomIndex() : (player.index + 1) % player.queue.length)
+  if (player.mode === 'shuffle') nextShuffle()
+  else load((player.index + 1) % player.queue.length)
 }
 
 export function prev() {
   if (!player.queue.length) return
-  load(
-    player.mode === 'shuffle'
-      ? randomIndex()
-      : (player.index - 1 + player.queue.length) % player.queue.length
-  )
+  if (player.mode === 'shuffle') prevShuffle()
+  else load((player.index - 1 + player.queue.length) % player.queue.length)
 }
 
 export function playAt(index) {
   if (index < 0 || index >= player.queue.length) return
+  if (player.mode === 'shuffle') {
+    syncShuffleOrder()
+    const currentHash = player.current?.hash
+    const hash = player.queue[index]?.hash
+    const pos = shuffleOrder.indexOf(hash)
+    if (pos >= 0) shufflePos = pos
+    else startShuffle(hash)
+    if (currentHash !== hash) pushShuffleHistory(currentHash)
+  }
   load(index)
 }
 
 function stopPlayback() {
   seq += 1
+  shuffleOrder = []
+  shufflePos = -1
+  shuffleHistory = []
   player.index = -1
   player.playing = false
   player.currentTime = 0
@@ -425,6 +563,7 @@ export function moveInQueue(from, to) {
     const index = player.queue.indexOf(current)
     if (index >= 0) player.index = index
   }
+  syncShuffleOrder()
   saveState()
 }
 
@@ -440,7 +579,10 @@ export function removeFromQueue(index) {
   if (index < player.index) player.index -= 1
   else if (wasCurrent) {
     if (player.index >= player.queue.length) player.index = player.queue.length - 1
+    syncShuffleOrder()
     load(player.index, wasPlaying)
+  } else {
+    syncShuffleOrder()
   }
   saveState()
 }
@@ -500,6 +642,13 @@ const MODE_LABELS = { list: '列表循环', single: '单曲循环', shuffle: '�
 
 export function toggleMode() {
   player.mode = MODES[(MODES.indexOf(player.mode) + 1) % MODES.length]
+  if (player.mode === 'shuffle') {
+    startShuffle(player.current?.hash)
+  } else {
+    shuffleOrder = []
+    shufflePos = -1
+    shuffleHistory = []
+  }
   showToast(MODE_LABELS[player.mode])
   saveState()
 }

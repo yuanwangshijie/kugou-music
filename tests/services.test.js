@@ -34,3 +34,34 @@ test('主题模式循环与解析', () => {
   assert.equal(themeModeLabel('system'), '跟随系统')
   assert.equal(themeModeLabel('unknown'), '跟随系统')
 })
+
+import { buildShuffleOrder, nextCycleOrder, shuffleArray } from '../src/services/playOrder.js'
+
+function seeded(values) {
+  let i = 0
+  return () => values[i++ % values.length]
+}
+
+test('shuffleArray 洗牌不修改原数组且元素完整', () => {
+  const source = ['a', 'b', 'c', 'd']
+  const result = shuffleArray(source, seeded([0.1, 0.5, 0.9]))
+  assert.deepEqual([...result].sort(), [...source].sort())
+  assert.deepEqual(source, ['a', 'b', 'c', 'd'])
+})
+
+test('buildShuffleOrder 当前歌曲置顶且其余不重复', () => {
+  const order = buildShuffleOrder(['a', 'b', 'c', 'd'], 'c', seeded([0.2, 0.7, 0.4]))
+  assert.equal(order[0], 'c')
+  assert.equal(order.length, 4)
+  assert.equal(new Set(order).size, 4)
+  assert.deepEqual([...order].sort(), ['a', 'b', 'c', 'd'])
+})
+
+test('nextCycleOrder 新一轮首曲不与上一轮末曲相同', () => {
+  for (const r of [0, 0.1, 0.5, 0.99]) {
+    const order = nextCycleOrder(['a', 'b', 'c'], 'a', () => r)
+    assert.equal(order.length, 3)
+    assert.notEqual(order[0], 'a')
+    assert.deepEqual([...order].sort(), ['a', 'b', 'c'])
+  }
+})
