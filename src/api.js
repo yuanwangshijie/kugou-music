@@ -255,12 +255,21 @@ async function lyric(song) {
   const search = await request('/search/lyric', {
     params: { hash: song.hash, duration: song.duration || 0 },
   })
-  const candidate = (search.candidates || [])[0]
-  if (!candidate?.id || !candidate?.accesskey) return []
-  const json = await request('/lyric', {
-    params: { id: candidate.id, accesskey: candidate.accesskey, decode: 1, fmt: 'lrc' },
-  })
-  return parseLrc(json.decodeContent || '')
+  const candidates = (search.candidates || [])
+    .filter((item) => item?.id && item?.accesskey)
+    .slice(0, 3)
+  for (const candidate of candidates) {
+    try {
+      const json = await request('/lyric', {
+        params: { id: candidate.id, accesskey: candidate.accesskey, decode: 1, fmt: 'lrc' },
+      })
+      const lines = parseLrc(json.decodeContent || '')
+      if (lines.length) return lines
+    } catch {
+      // 当前候选歌词失败时尝试下一个候选
+    }
+  }
+  return []
 }
 
 export const api = {

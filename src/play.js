@@ -36,6 +36,24 @@ const SHUFFLE_HISTORY_LIMIT = 50
 
 const STATE_KEY = 'kg_player'
 const TIME_KEY = 'kg_player_time'
+const LYRIC_KEY = 'kg_lyric'
+
+function getCachedLyric(hash) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LYRIC_KEY) || 'null')
+    return saved?.hash === hash && Array.isArray(saved.lines) ? saved.lines : []
+  } catch {
+    return []
+  }
+}
+
+function saveCachedLyric(hash, lines) {
+  try {
+    localStorage.setItem(LYRIC_KEY, JSON.stringify({ hash, lines }))
+  } catch {
+    // 歌词缓存失败不影响播放
+  }
+}
 
 function saveState() {
   const song = player.current
@@ -91,6 +109,8 @@ function restoreState() {
     player.currentTime = savedTime
     player.duration = (song.duration || 0) / 1000
     resumeTime = player.currentTime
+    player.lyric = getCachedLyric(song.hash)
+    if (!player.lyric.length) loadLyric(song, seq)
   } catch {
     // 恢复失败时从空状态开始
   }
@@ -249,15 +269,29 @@ function addHistory(song) {
   localStorage.setItem('kg_history', JSON.stringify(list.slice(0, CONFIG.historyLimit)))
 }
 
-async function loadLyric(song, token) {
+async function loadLyric(song, token, attempt = 0) {
   try {
     const lines = await api.lyric(song)
-    if (token === seq) {
+    if (token !== seq || player.current?.hash !== song.hash) return
+    if (lines.length) {
       player.lyric = lines
+      saveCachedLyric(song.hash, lines)
       syncLyric()
+    } else if (attempt === 0) {
+      setTimeout(() => {
+        if (token === seq && player.current?.hash === song.hash && !player.lyric.length) {
+          loadLyric(song, token, 1)
+        }
+      }, 1200)
     }
   } catch {
-    // 歌词失败不影响播放
+    if (attempt === 0 && token === seq && player.current?.hash === song.hash) {
+      setTimeout(() => {
+        if (token === seq && player.current?.hash === song.hash && !player.lyric.length) {
+          loadLyric(song, token, 1)
+        }
+      }, 1200)
+    }
   }
 }
 
@@ -290,11 +324,12 @@ async function load(index, autoplay = true) {
     if (token !== seq) return
     if (!url) throw new Error('该歌曲暂无播放地址')
     // 真正切歌时才清空歌词和进度，避免加载中/失败时把当前歌词清空
-    player.lyric = offlineLyric || []
+    const cachedLyric = offlineLyric?.length ? offlineLyric : getCachedLyric(song.hash)
+    player.lyric = cachedLyric
     player.lyricIndex = -1
     player.currentTime = 0
     player.duration = (song.duration || 0) / 1000
-    if (offlineLyric) syncLyric()
+    if (player.lyric.length) syncLyric()
     // HTTPS 页面不能直接播放 http 音频，统一走同源 /media 代理
     const playUrl = !offline && url.startsWith('http://') ? mediaProxyUrl(url) : url
     audio.src = playUrl
