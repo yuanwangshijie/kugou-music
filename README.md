@@ -1,6 +1,6 @@
 # 酷猫音乐
 
-基于 [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi) 的简易 Web 版酷狗音乐概念版，移动端优先。
+酷猫音乐（kumao）是基于 [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi) 的个人 Web 音乐播放器，移动端优先。
 
 ## 功能
 
@@ -61,19 +61,19 @@ API 服务已内置 CORS，可直接跨域调用。
 
 ### 直接使用本仓库的 GHCR 镜像
 
-Action 会把镜像推到 `ghcr.io/yuanwangshijie/kugou-music`，可以直接运行：
+Action 会把镜像推到 `ghcr.io/yuanwangshijie/kumao`，可以直接运行：
 
 ```bash
-docker run -d --name kugou-music -p 8080:8080 ghcr.io/yuanwangshijie/kugou-music:latest
+docker run -d --name kumao -p 8080:8080 ghcr.io/yuanwangshijie/kumao:latest
 ```
 
 也可以直接使用仓库里的 `docker-compose.yml`，先把 `image` 改为你的镜像地址：
 
 ```yaml
 services:
-  kugou-music:
-    image: ghcr.io/yuanwangshijie/kugou-music:latest
-    container_name: kugou-music
+  kumao:
+    image: ghcr.io/yuanwangshijie/kumao:latest
+    container_name: kumao
     ports:
       - "8080:8080"
     restart: unless-stopped
@@ -86,13 +86,13 @@ docker compose up -d
 ### 本地构建
 
 ```bash
-docker build -t kugou-music .
-docker run -d --name kugou-music -p 8080:8080 kugou-music
+docker build -t kumao .
+docker run -d --name kumao -p 8080:8080 kumao
 ```
 
 访问 `http://服务器IP:8080`。
 
-推送 `main` 分支或 `v*` 标签时，`.github/workflows/build.yml` 会自动构建并推送镜像到 `ghcr.io/yuanwangshijie/kugou-music`，同时更新 `latest`。首次使用需在仓库 Settings → Actions → General 中允许 workflow 写入 Packages。
+推送 `main` 分支或 `v*` 标签时，`.github/workflows/build.yml` 会自动构建并推送镜像到 `ghcr.io/yuanwangshijie/kumao`，同时更新 `latest`。首次使用需在仓库 Settings → Actions → General 中允许 workflow 写入 Packages。
 
 每天 03:00 UTC 还会自动清理旧的 Actions 运行记录和 GHCR 镜像版本：Actions 只保留最新一条运行记录，镜像只保留最新版本（`latest` 受保护）。
 

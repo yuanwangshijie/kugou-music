@@ -679,8 +679,8 @@ to {
   flex: 1;
   height: 2px;
   border-radius: 2px;
-  background: linear-gradient(to right, var(--primary), rgba(255, 255, 255, 0.7));
-  box-shadow: 0 0 10px rgba(76, 141, 255, 0.45);
+  background: linear-gradient(to right, var(--primary), var(--line-strong));
+  box-shadow: 0 0 10px rgba(76, 141, 255, 0.35);
 }
 
 .scrub-tag {
@@ -730,8 +730,8 @@ to {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: rgba(12, 13, 18, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
   color: var(--text);
   backdrop-filter: blur(8px);
 }
@@ -823,7 +823,7 @@ to {
 }
 
 .ctrl:active {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--press-bg);
 }
 
 .play-btn {
@@ -860,7 +860,7 @@ to {
 }
 
 .bottom-row button:active {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--press-bg);
 }
 
 .bottom-row svg {
@@ -875,7 +875,7 @@ to {
 }
 
 .bottom-actions button.liked {
-  color: #ff5f7e;
+  color: var(--danger-text);
 }
 
 .quality-short {

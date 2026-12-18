@@ -148,8 +148,8 @@ onMounted(() => {
 }
 
 .chip.active {
-  background: rgba(76, 141, 255, 0.18);
-  color: #7fb0ff;
+  background: var(--accent-bg);
+  color: var(--accent-text);
 }
 
 .load-more {

@@ -2,12 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, auth, ensureDevice, logout } from '../api'
-import {
-  dailyStatus,
-  performClaimVip,
-  performSignIn,
-  performUpgradeVip,
-} from '../services/daily'
+import { dailyStatus, performClaimVip, performSignIn } from '../services/daily'
 import { installApp, installState } from '../pwa'
 import { clearAllOffline as clearOfflineCache, initOffline, offlineState, removeOffline } from '../offline'
 import { getMyPlaylists } from '../likes'
@@ -20,7 +15,8 @@ import { themeModeLabel, themeState, toggleTheme } from '../theme'
 import { showToast } from '../toast'
 
 const router = useRouter()
-const themeLabel = computed(() => themeModeLabel())
+const themeLabel = computed(() => themeModeLabel(themeState.mode))
+const dailyDone = computed(() => dailyStatus.sign && dailyStatus.vip)
 const user = ref(null)
 const qr = ref(null)
 const qrStatus = ref('')
@@ -221,36 +217,26 @@ function closeQr() {
   qrStatus.value = ''
 }
 
-async function signIn() {
-  const result = await performSignIn()
-  if (!result.ok) {
-    showToast(result.error.message)
-    return
-  }
-  if (result.already) {
+async function dailyCheckIn() {
+  if (dailyDone.value) {
     showToast('今天已经签到过了')
     return
   }
-  const hour = result.json?.data?.award_vip_hour
-  showToast(hour ? `签到成功，获得 ${hour} 小时 VIP` : '签到成功')
-}
-
-async function claimVip() {
-  const result = await performClaimVip()
-  if (!result.ok) {
-    showToast(result.error.message)
+  let signResult = { ok: true, already: true, json: null }
+  let vipResult = { ok: true, already: true }
+  if (!dailyStatus.sign) signResult = await performSignIn()
+  if (!dailyStatus.vip) vipResult = await performClaimVip()
+  const errors = []
+  if (!signResult.ok) errors.push(signResult.error.message)
+  if (!vipResult.ok) errors.push(vipResult.error.message)
+  if (errors.length) {
+    showToast(`签到失败：${errors[0]}`)
     return
   }
-  showToast(result.already ? '今天已经领取过了' : '领取成功，获得 1 天畅听 VIP')
-}
-
-async function upgradeVip() {
-  const result = await performUpgradeVip()
-  if (!result.ok) {
-    showToast(result.error.message)
-    return
-  }
-  showToast(result.already ? '今天已经升级过了' : '升级成功，获得概念版 VIP')
+  const hour = signResult.json?.data?.award_vip_hour
+  if (signResult.already && vipResult.already) showToast('今天已经签到过了')
+  else if (hour) showToast(`签到成功，获得 ${hour} 小时 VIP 和 1 天 VIP`)
+  else showToast('签到成功，已领取今日 VIP')
 }
 
 function playHistory(index) {
@@ -330,12 +316,12 @@ async function install() {
       </div>
       <button
         class="theme-btn"
-        :aria-label="`切换主题（当前：${themeLabel}）`"
-        :title="themeLabel"
+        :aria-label="`当前主题：${themeLabel}，点击切换`"
+        :title="`当前：${themeLabel}，点击切换`"
         @click="toggleTheme"
       >
         <svg
-          v-if="themeState.effective === 'dark'"
+          v-if="themeState.mode === 'dark'"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -343,13 +329,24 @@ async function install() {
         >
           <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5z" stroke-linejoin="round" />
         </svg>
-        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <svg
+          v-else-if="themeState.mode === 'light'"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+        >
           <circle cx="12" cy="12" r="4" />
           <path
             d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6"
             stroke-linecap="round"
           />
         </svg>
+        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none" />
+        </svg>
+        <span class="theme-label">{{ themeLabel }}</span>
       </button>
     </header>
 
@@ -362,36 +359,22 @@ async function install() {
       <div class="user-actions">
         <button
           class="user-action"
-          :class="{ done: dailyStatus.sign }"
-          aria-label="每日签到"
-          @click="signIn"
+          :class="{ done: dailyDone }"
+          :aria-label="dailyDone ? '今日已签到' : '每日签到'"
+          @click="dailyCheckIn"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <rect x="3.5" y="5" width="17" height="15" rx="3" />
             <path d="M8 3v4M16 3v4M3.5 10h17" stroke-linecap="round" />
-            <path d="m9 15 2 2 4-4" stroke-linecap="round" stroke-linejoin="round" />
+            <path
+              v-if="dailyDone"
+              d="m9 15 2 2 4-4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path v-else d="M12 13v4M10 15h4" stroke-linecap="round" />
           </svg>
-        </button>
-        <button
-          class="user-action"
-          :class="{ done: dailyStatus.vip }"
-          aria-label="领取每日 VIP"
-          @click="claimVip"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M4 18h16l1-9-5 3-4-6-4 6-5-3z" stroke-linejoin="round" />
-            <path d="M4 21h16" stroke-linecap="round" />
-          </svg>
-        </button>
-        <button
-          class="user-action"
-          :class="{ done: dailyStatus.upgrade }"
-          aria-label="升级概念版 VIP"
-          @click="upgradeVip"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7L4.5 10.9 10.1 9z" stroke-linejoin="round" />
-          </svg>
+          <span class="user-action-label">{{ dailyDone ? '已签' : '签到' }}</span>
         </button>
       </div>
     </div>
@@ -560,20 +543,26 @@ async function install() {
 }
 
 .theme-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   background: var(--card);
   color: var(--text-2);
   flex: none;
 }
 
 .theme-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
+}
+
+.theme-label {
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .theme-btn:active {
@@ -611,8 +600,8 @@ async function install() {
 }
 
 .login-tabs button.active {
-  background: rgba(76, 141, 255, 0.16);
-  color: #7fb0ff;
+  background: var(--accent-bg);
+  color: var(--accent-text);
 }
 
 .login-desc {
@@ -654,8 +643,8 @@ async function install() {
   height: 42px;
   padding: 0 14px;
   border-radius: 12px;
-  background: rgba(76, 141, 255, 0.16);
-  color: #7fb0ff;
+  background: var(--accent-bg);
+  color: var(--accent-text);
   font-size: 12px;
 }
 
@@ -704,14 +693,18 @@ async function install() {
 }
 
 .user-action {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--card-2);
-  color: var(--text-3);
+  gap: 6px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: 0 4px 12px rgba(76, 141, 255, 0.35);
 }
 
 .user-action:active {
@@ -719,13 +712,19 @@ async function install() {
 }
 
 .user-action.done {
-  background: rgba(76, 141, 255, 0.16);
-  color: #7fb0ff;
+  background: rgba(72, 200, 140, 0.14);
+  color: #6fd9a8;
+  box-shadow: none;
+}
+
+html[data-theme='light'] .user-action.done {
+  color: #1f9d68;
+  background: rgba(31, 157, 104, 0.1);
 }
 
 .user-action svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 
 .liked-cover {
@@ -735,7 +734,7 @@ async function install() {
   width: 118px;
   height: 118px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #ff5f7e, #ff8a5c);
+  background: linear-gradient(135deg, var(--danger-text), #ff8a5c);
   color: #fff;
   font-size: 34px;
 }
@@ -746,8 +745,8 @@ async function install() {
   height: 42px;
   margin-top: 24px;
   border-radius: 999px;
-  background: rgba(76, 141, 255, 0.16);
-  color: #7fb0ff;
+  background: var(--accent-bg);
+  color: var(--accent-text);
   font-size: 13px;
 }
 
@@ -763,7 +762,7 @@ async function install() {
 }
 
 .offline-clear {
-  color: #ff7a7a;
+  color: var(--danger-text);
   font-size: 12px;
 }
 
@@ -901,8 +900,8 @@ async function install() {
 }
 
 .offline-danger {
-  background: rgba(255, 92, 92, 0.16);
-  color: #ff7a7a;
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 .qr-mask {

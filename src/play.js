@@ -193,7 +193,7 @@ function mediaArtworkUrl(url, size) {
   }
 }
 
-const DEFAULT_TITLE = '酷狗概念版 Lite'
+const DEFAULT_TITLE = '酷猫音乐'
 
 function updateMediaSession(song) {
   // iOS 锁屏媒体卡片有时会回退到网页标题，这里同步成当前歌曲，避免显示应用名

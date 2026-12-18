@@ -147,11 +147,11 @@ const caching = computed(() => isCaching(props.song.hash))
 }
 
 .song-action.liked {
-  color: #ff5f7e;
+  color: var(--danger-text);
 }
 
 .song-action.cached {
-  color: #7fb0ff;
+  color: var(--accent-text);
 }
 
 .song-action.caching {

@@ -42,7 +42,7 @@
   margin-top: 10px;
   padding: 12px 0;
   text-align: center;
-  color: #ff7a7a;
+  color: var(--danger-text);
   font-size: 13px;
 }
 
@@ -254,7 +254,7 @@
 }
 
 .reply-toggle {
-  color: #7fb0ff;
+  color: var(--accent-text);
   font-size: 11px;
 }
 
@@ -279,7 +279,7 @@
 }
 
 .reply-user {
-  color: #7fb0ff;
+  color: var(--accent-text);
 }
 
 .reply-like {

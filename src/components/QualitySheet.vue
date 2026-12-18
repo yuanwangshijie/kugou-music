@@ -126,7 +126,7 @@ function toggleAutoCache(event) {
 }
 
 .quality-option.active {
-  color: #7fb0ff;
+  color: var(--accent-text);
 }
 
 .quality-name {
