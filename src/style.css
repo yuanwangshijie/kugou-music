@@ -10,7 +10,6 @@
   --primary-2: #7b5cff;
   --line: rgba(255, 255, 255, 0.07);
   --dock-bg: rgba(12, 13, 18, 0.96);
-  --hint-bg: rgba(26, 29, 39, 0.94);
   --glass-bg: rgba(20, 23, 32, 0.62);
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-highlight: rgba(255, 255, 255, 0.18);
@@ -41,7 +40,6 @@
   --primary-2: #6a4dff;
   --line: rgba(15, 23, 42, 0.09);
   --dock-bg: rgba(255, 255, 255, 0.96);
-  --hint-bg: rgba(255, 255, 255, 0.96);
   --glass-bg: rgba(255, 255, 255, 0.72);
   --glass-border: rgba(15, 23, 42, 0.08);
   --glass-highlight: rgba(255, 255, 255, 0.9);
@@ -154,10 +152,6 @@ body,
 .shell,
 .bottom-dock,
 .tabbar,
-.scroll-hint {
-  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
-}
-
 .song,
 .grid-card {
   transition: transform 0.12s ease, background-color 0.15s ease;
@@ -473,39 +467,6 @@ html.keyboard-open .bottom-dock {
 .tabbar svg {
   width: 22px;
   height: 22px;
-}
-
-.scroll-hint {
-  position: absolute;
-  left: 50%;
-  translate: -50% 0;
-  z-index: 30;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: var(--hint-bg);
-  color: var(--text-2);
-  font-size: 12px;
-  pointer-events: none;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-}
-
-.scroll-hint.top {
-  top: calc(14px + env(safe-area-inset-top));
-}
-
-.scroll-hint.bottom {
-  bottom: calc(var(--tab-h) + 34px + env(safe-area-inset-bottom));
-}
-
-.hint-enter-active,
-.hint-leave-active {
-  transition: translate 0.16s cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.hint-enter-from,
-.hint-leave-to {
-  translate: -50% -10px;
 }
 
 .toast {

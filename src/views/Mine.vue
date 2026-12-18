@@ -34,9 +34,13 @@ const sending = ref(false)
 const logging = ref(false)
 const loadUserFailed = ref(false)
 const offlineExpanded = ref(false)
+const historyExpanded = ref(false)
 const confirmDialog = ref(null)
 const visibleOfflineItems = computed(() =>
   offlineExpanded.value ? offlineState.items : offlineState.items.slice(0, 3)
+)
+const visibleHistory = computed(() =>
+  historyExpanded.value ? history.value : history.value.slice(0, 3)
 )
 
 function askConfirm({ title, message, confirmText = '确认' }) {
@@ -297,6 +301,7 @@ async function clearAllOffline() {
 function clearAllHistory() {
   clearHistory()
   history.value = []
+  historyExpanded.value = false
   showToast('已清空播放记录')
 }
 
@@ -497,12 +502,19 @@ async function install() {
       </div>
       <div v-if="!history.length" class="empty">还没有播放记录</div>
       <SongItem
-        v-for="(song, i) in history"
+        v-for="(song, i) in visibleHistory"
         :key="song.hash"
         :song="song"
         :index="i"
         @play="playHistory(i)"
       />
+      <button
+        v-if="history.length > 3"
+        class="history-toggle"
+        @click="historyExpanded = !historyExpanded"
+      >
+        {{ historyExpanded ? '收起' : `展开全部（${history.length} 首）` }}
+      </button>
     </section>
 
     <button v-if="installState.available" class="install-btn" @click="install">添加到桌面</button>
@@ -755,7 +767,8 @@ async function install() {
   font-size: 12px;
 }
 
-.offline-toggle {
+.offline-toggle,
+.history-toggle {
   display: block;
   width: 100%;
   margin-top: 10px;
